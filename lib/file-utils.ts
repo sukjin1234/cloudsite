@@ -1,4 +1,4 @@
-import type { PreviewKind } from "@/lib/types";
+import type { PreviewKind, WebEditorEngine } from "@/lib/types";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -12,18 +12,33 @@ const TEXT_EXTENSIONS = new Set([
   "log",
   "md",
   "markdown",
-  "rtf",
   "ts",
+  "tsv",
   "txt",
   "xml",
   "yaml",
   "yml"
 ]);
 
+const HWP_EXTENSIONS = new Set([
+  "hwp",
+  "hwpx",
+  "hml"
+]);
+
 const OFFICE_EXTENSIONS = new Set([
   "doc",
+  "odp",
+  "ods",
+  "odt",
+  "potm",
+  "potx",
+  "ppsm",
+  "ppsx",
   "ppt",
+  "pptm",
   "pptx",
+  "rtf",
   "xls"
 ]);
 
@@ -40,6 +55,37 @@ const SPREADSHEET_EXTENSIONS = new Set([
   "xltx",
   "xltm"
 ]);
+
+const OFFICE_NATIVE_EDIT_EXTENSIONS = new Set([
+  "docx",
+  "docm",
+  "dotx",
+  "dotm",
+  "xlsx",
+  "xlsm",
+  "xltx",
+  "xltm",
+  "pptx",
+  "pptm",
+  "potx",
+  "potm",
+  "ppsx",
+  "ppsm"
+]);
+
+const OFFICE_LEGACY_CONVERT_MAP: Record<string, "docx" | "xlsx" | "pptx"> = {
+  doc: "docx",
+  rtf: "docx",
+  odt: "docx",
+  xls: "xlsx",
+  ods: "xlsx",
+  ppt: "pptx",
+  odp: "pptx"
+};
+
+const DELIMITED_SPREADSHEET_EXTENSIONS = new Set(["csv", "tsv"]);
+
+export const WEB_EDITOR_MAX_BYTES = 50 * 1024 * 1024;
 const IMAGE_EXTENSIONS = new Set(["avif", "bmp", "gif", "jpeg", "jpg", "png", "svg", "webp"]);
 const AUDIO_EXTENSIONS = new Set(["aac", "flac", "m4a", "mp3", "ogg", "wav"]);
 const VIDEO_EXTENSIONS = new Set(["m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "webm"]);
@@ -160,12 +206,109 @@ export function getFileExtension(fileName: string): string {
   return index >= 0 ? name.slice(index + 1) : "";
 }
 
+export function getWebEditorEngine(fileName: string, mimeType = ""): WebEditorEngine | null {
+  const extension = getFileExtension(fileName);
+  const mime = mimeType.toLowerCase();
+
+  if (HWP_EXTENSIONS.has(extension) || mime.includes("hwp") || mime.includes("hangul")) {
+    return "hwp";
+  }
+
+  if (
+    OFFICE_NATIVE_EDIT_EXTENSIONS.has(extension) ||
+    extension in OFFICE_LEGACY_CONVERT_MAP ||
+    DELIMITED_SPREADSHEET_EXTENSIONS.has(extension) ||
+    mime.includes("wordprocessingml") ||
+    mime.includes("spreadsheetml") ||
+    mime.includes("presentationml")
+  ) {
+    return "office";
+  }
+
+  return null;
+}
+
+export function getConvertedOfficeExtension(fileName: string): "docx" | "xlsx" | "pptx" | null {
+  const extension = getFileExtension(fileName);
+  return OFFICE_LEGACY_CONVERT_MAP[extension] ?? null;
+}
+
+export function isDelimitedSpreadsheet(fileName: string): boolean {
+  return DELIMITED_SPREADSHEET_EXTENSIONS.has(getFileExtension(fileName));
+}
+
+export function isServerEditableFile(fileName: string): boolean {
+  const extension = getFileExtension(fileName);
+  return (
+    extension === "txt" ||
+    HWP_EXTENSIONS.has(extension) ||
+    OFFICE_NATIVE_EDIT_EXTENSIONS.has(extension) ||
+    DELIMITED_SPREADSHEET_EXTENSIONS.has(extension)
+  );
+}
+
+export function isBinaryEditableFile(fileName: string): boolean {
+  const extension = getFileExtension(fileName);
+  return HWP_EXTENSIONS.has(extension) || OFFICE_NATIVE_EDIT_EXTENSIONS.has(extension);
+}
+
+export function getMimeTypeForExtension(extension: string): string {
+  switch (extension.toLowerCase()) {
+    case "docx":
+      return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    case "docm":
+      return "application/vnd.ms-word.document.macroEnabled.12";
+    case "dotx":
+      return "application/vnd.openxmlformats-officedocument.wordprocessingml.template";
+    case "dotm":
+      return "application/vnd.ms-word.template.macroEnabled.12";
+    case "xlsx":
+      return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    case "xlsm":
+      return "application/vnd.ms-excel.sheet.macroEnabled.12";
+    case "xltx":
+      return "application/vnd.openxmlformats-officedocument.spreadsheetml.template";
+    case "xltm":
+      return "application/vnd.ms-excel.template.macroEnabled.12";
+    case "pptx":
+      return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    case "pptm":
+      return "application/vnd.ms-powerpoint.presentation.macroEnabled.12";
+    case "potx":
+      return "application/vnd.openxmlformats-officedocument.presentationml.template";
+    case "potm":
+      return "application/vnd.ms-powerpoint.template.macroEnabled.12";
+    case "ppsx":
+      return "application/vnd.openxmlformats-officedocument.presentationml.slideshow";
+    case "ppsm":
+      return "application/vnd.ms-powerpoint.slideshow.macroEnabled.12";
+    case "hwp":
+      return "application/x-hwp";
+    case "hwpx":
+      return "application/hwp+zip";
+    case "hml":
+      return "application/xml";
+    case "csv":
+      return "text/csv; charset=utf-8";
+    case "tsv":
+      return "text/tab-separated-values; charset=utf-8";
+    case "txt":
+      return "text/plain; charset=utf-8";
+    default:
+      return "application/octet-stream";
+  }
+}
+
 export function getPreviewKind(mimeType: string, fileName: string): PreviewKind {
   const mime = mimeType.toLowerCase();
   const extension = getFileExtension(fileName);
 
   if (["zip", "7z", "tar"].includes(extension)) {
     return "archive";
+  }
+
+  if (HWP_EXTENSIONS.has(extension) || mime.includes("hwp") || mime.includes("hangul")) {
+    return "hwp";
   }
 
   if (mime.startsWith("image/") || IMAGE_EXTENSIONS.has(extension)) {

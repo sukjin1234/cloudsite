@@ -1,0 +1,331 @@
+.doc-editor-modal {
+  --de-host-bg: #181a1d;
+  --de-host-header: #202226;
+  --de-host-line: #36393f;
+  --de-host-text: #f3f4f6;
+  --de-host-muted: #adb5bd;
+  --de-host-btn: #2c2f36;
+  --de-host-btn-hover: #383c44;
+  --de-host-primary: #1768b5;
+  --de-host-primary-hover: #1d79cf;
+  background: var(--de-host-bg);
+  color: var(--de-host-text);
+  display: flex;
+  flex-direction: column;
+  font-family: "Segoe UI Variable", "Segoe UI", Inter, system-ui, sans-serif;
+  inset: 0;
+  position: fixed;
+  z-index: 100;
+}
+
+.doc-editor-modal[data-theme="light"] {
+  --de-host-bg: #f3f4f6;
+  --de-host-header: #ffffff;
+  --de-host-line: #dadde2;
+  --de-host-text: #1f2328;
+  --de-host-muted: #59636e;
+  --de-host-btn: #f3f4f6;
+  --de-host-btn-hover: #e5e8ec;
+  --de-host-primary: #0878d4;
+  --de-host-primary-hover: #0666b6;
+}
+
+.doc-editor-header {
+  align-items: center;
+  background: var(--de-host-header);
+  border-bottom: 1px solid var(--de-host-line);
+  display: flex;
+  flex: 0 0 48px;
+  gap: 12px;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 0 12px;
+}
+
+.doc-editor-title-group {
+  align-items: center;
+  display: flex;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-width: 0;
+}
+
+.doc-editor-badge {
+  align-items: center;
+  background: rgba(96, 170, 255, 0.16);
+  border-radius: 5px;
+  color: #60aaff;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  gap: 4px;
+  padding: 3px 7px;
+}
+
+.doc-editor-badge.is-hwp {
+  background: rgba(65, 169, 255, 0.18);
+  color: #4db3ff;
+}
+
+.doc-editor-modal[data-theme="light"] .doc-editor-badge {
+  background: rgba(8, 120, 212, 0.12);
+  color: #0878d4;
+}
+
+.doc-editor-badge svg {
+  height: 13px;
+  width: 13px;
+}
+
+.doc-editor-filename {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-editor-pill {
+  align-items: center;
+  border-radius: 999px;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 500;
+  gap: 5px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.doc-editor-pill.is-dirty {
+  background: rgba(245, 166, 35, 0.18);
+  color: #f5b942;
+}
+
+.doc-editor-modal[data-theme="light"] .doc-editor-pill.is-dirty {
+  color: #9a6700;
+}
+
+.doc-editor-pill.is-saved {
+  background: rgba(63, 185, 80, 0.18);
+  color: #56d364;
+}
+
+.doc-editor-modal[data-theme="light"] .doc-editor-pill.is-saved {
+  color: #1a7f37;
+}
+
+.doc-editor-pill.is-saving {
+  background: rgba(96, 170, 255, 0.16);
+  color: #79b8ff;
+}
+
+.doc-editor-pill svg {
+  height: 12px;
+  width: 12px;
+}
+
+.doc-editor-hint {
+  color: var(--de-host-muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-editor-actions {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+.doc-editor-error-text {
+  color: #ff8f8f;
+  font-size: 12px;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-editor-modal[data-theme="light"] .doc-editor-error-text {
+  color: #cf222e;
+}
+
+.doc-editor-btn {
+  align-items: center;
+  background: var(--de-host-btn);
+  border: 1px solid var(--de-host-line);
+  border-radius: 6px;
+  color: var(--de-host-text);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  gap: 6px;
+  height: 32px;
+  justify-content: center;
+  padding: 0 11px;
+  text-decoration: none;
+  transition: background-color 120ms ease, opacity 120ms ease;
+  white-space: nowrap;
+}
+
+.doc-editor-btn:hover:not(:disabled) {
+  background: var(--de-host-btn-hover);
+}
+
+.doc-editor-btn:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.doc-editor-btn svg {
+  height: 15px;
+  width: 15px;
+}
+
+.doc-editor-btn.is-icon {
+  padding: 0;
+  width: 32px;
+}
+
+.doc-editor-btn.is-primary {
+  background: var(--de-host-primary);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.doc-editor-btn.is-primary:hover:not(:disabled) {
+  background: var(--de-host-primary-hover);
+}
+
+.doc-editor-btn.is-danger {
+  color: #ff8f8f;
+}
+
+.doc-editor-modal[data-theme="light"] .doc-editor-btn.is-danger {
+  color: #cf222e;
+}
+
+.doc-editor-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+}
+
+.doc-editor-surface {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  position: relative;
+  width: 100%;
+}
+
+.doc-editor-hwp-host {
+  height: 100%;
+  width: 100%;
+}
+
+.doc-editor-state,
+.doc-editor-overlay-state {
+  align-items: center;
+  background: var(--de-host-bg);
+  color: var(--de-host-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  width: 100%;
+}
+
+.doc-editor-overlay-state {
+  inset: 0;
+  position: absolute;
+  z-index: 4;
+}
+
+.doc-editor-state.is-error strong,
+.doc-editor-overlay-state.is-error strong {
+  color: var(--de-host-text);
+  font-size: 15px;
+}
+
+.doc-editor-state small,
+.doc-editor-overlay-state small {
+  color: var(--de-host-muted);
+  font-size: 12px;
+  max-width: 420px;
+}
+
+.doc-editor-spin {
+  animation: doc-editor-spin 1s linear infinite;
+}
+
+@keyframes doc-editor-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.doc-editor-confirm-backdrop {
+  align-items: center;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: 16px;
+  position: fixed;
+  z-index: 120;
+}
+
+.doc-editor-confirm-dialog {
+  background: var(--de-host-header);
+  border: 1px solid var(--de-host-line);
+  border-radius: 10px;
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.45);
+  color: var(--de-host-text);
+  max-width: 440px;
+  padding: 20px;
+  width: 100%;
+}
+
+.doc-editor-confirm-dialog h2 {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+
+.doc-editor-confirm-dialog p {
+  color: var(--de-host-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0 0 18px;
+}
+
+.doc-editor-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+@media (max-width: 760px) {
+  .doc-editor-hint {
+    display: none;
+  }
+
+  .doc-editor-btn span {
+    display: none;
+  }
+
+  .doc-editor-btn {
+    padding: 0 9px;
+  }
+}

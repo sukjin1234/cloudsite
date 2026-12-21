@@ -4,10 +4,11 @@ import { type ChangeEvent, type DragEvent, type FormEvent, type PointerEvent, ty
 import Image from "next/image";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Archive, Check, ChevronDown, ChevronRight, Clipboard, Copy, File, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, FolderPlus, Grid2X2, HardDrive, LoaderCircle, List, LogOut, Menu, Moon, Pencil, Pin, PinOff, Plus, RefreshCw, Search, Scissors, Sun, Trash2, Upload, X } from "lucide-react";
 import hljs from "highlight.js/lib/common";
-import { ensureTextFileExtension, formatFileSize, getPreviewKind, uniqueDisplayName } from "@/lib/file-utils";
+import { ensureTextFileExtension, formatFileSize, getPreviewKind, getWebEditorEngine, uniqueDisplayName, WEB_EDITOR_MAX_BYTES } from "@/lib/file-utils";
 import type { ArchiveEntry } from "@/lib/archive-utils";
 import { parseXlsxPreview, type SpreadsheetPreview } from "@/lib/xlsx-preview";
 import type { CloudFile, Folder as CloudFolder, PreviewKind } from "@/lib/types";
+import { DocumentEditorModal } from "@/components/document-editor-modal";
 import "./windows-explorer.css";
 
 type User = { id: string; username: string };
@@ -112,7 +113,7 @@ function TrashIcon({ filled }: { filled: boolean }) {
 }
 function FileKindIcon({ file }: { file: CloudFile }) {
   const kind = getPreviewKind(file.mime_type, file.name);
-  const Icon = kind === "archive" ? Archive : kind === "image" ? FileImage : kind === "audio" ? FileAudio : kind === "video" ? FileVideo : kind === "spreadsheet" ? FileSpreadsheet : ["document", "text", "pdf", "office"].includes(kind) ? FileText : File;
+  const Icon = kind === "archive" ? Archive : kind === "image" ? FileImage : kind === "audio" ? FileAudio : kind === "video" ? FileVideo : kind === "spreadsheet" ? FileSpreadsheet : ["document", "hwp", "text", "pdf", "office"].includes(kind) ? FileText : File;
   return <Icon aria-hidden="true" />;
 }
 
@@ -137,6 +138,8 @@ export function WindowsExplorer() {
   const [preview, setPreview] = useState<Preview>({ status: "idle" });
   const [textEdit, setTextEdit] = useState<TextEdit | null>(null);
   const [dirtyEditPrompt, setDirtyEditPrompt] = useState(false);
+  const [documentEditorFile, setDocumentEditorFile] = useState<ExplorerFile | null>(null);
+  const documentEditorSavedRef = useRef<ExplorerFile | null>(null);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
@@ -450,7 +453,13 @@ export function WindowsExplorer() {
     try {
       const result = await api<{ kind: PreviewKind; url: string }>("/api/files/" + file.id + "/preview", { signal: controller.signal });
       if (requestId !== previewRequest.current) return;
-      if (result.kind === "unsupported" || result.kind === "office") {
+      if (result.kind === "unsupported") {
+        setPreview({ file, message: "이 파일 형식은 미리 볼 수 없습니다.", status: "error" }); return;
+      }
+      if (result.kind === "office" || result.kind === "hwp") {
+        if (getWebEditorEngine(file.name, file.mime_type)) {
+          setPreview({ file, kind: result.kind, status: "ready", url: result.url }); return;
+        }
         setPreview({ file, message: "이 파일 형식은 미리 볼 수 없습니다.", status: "error" }); return;
       }
       let text: string | undefined; let docxBuffer: ArrayBuffer | undefined; let spreadsheet: SpreadsheetPreview | undefined;
@@ -496,7 +505,7 @@ export function WindowsExplorer() {
     const file: CloudFile = { ...archiveView.file, name: entry.name, mime_type: "application/octet-stream", size_bytes: entry.size };
     const kind = getPreviewKind(file.mime_type, file.name);
     if (entry.size >= PREVIEW_LIMIT) { setPreview({ file, kind, status: "blocked" }); return; }
-    if (kind === "unsupported" || kind === "office" || kind === "archive") {
+    if (kind === "unsupported" || kind === "office" || kind === "hwp" || kind === "archive") {
       setPreview({ file, message: "이 파일 형식은 미리 볼 수 없습니다.", status: "error" }); return;
     }
     const controller = new AbortController();
@@ -528,6 +537,42 @@ export function WindowsExplorer() {
     pendingEditAction.current = null;
     setDirtyEditPrompt(false);
     setTextEdit(null);
+  }
+
+  function openDocumentEditor(file: ExplorerFile) {
+    if (isTrash) {
+      setNotice("휴지통에 있는 파일은 복원 후 편집할 수 있습니다.");
+      return;
+    }
+    if (!getWebEditorEngine(file.name, file.mime_type)) {
+      return;
+    }
+    if (Number(file.size_bytes) >= WEB_EDITOR_MAX_BYTES) {
+      setNotice("50 MB 이상 파일은 웹 편집기에서 열 수 없습니다.");
+      return;
+    }
+    documentEditorSavedRef.current = null;
+    setDocumentEditorFile(file);
+  }
+
+  function handleDocumentEditorSaved(savedFile: CloudFile, converted?: boolean) {
+    const updated = savedFile as ExplorerFile;
+    documentEditorSavedRef.current = updated;
+    if (!converted) {
+      setDocumentEditorFile((currentFile) =>
+        currentFile && currentFile.id === updated.id ? { ...currentFile, ...updated } : currentFile
+      );
+    }
+    void Promise.all([loadListing(current.id, query), loadPinned(), loadStorage()]);
+  }
+
+  function closeDocumentEditor() {
+    const edited = documentEditorSavedRef.current ?? documentEditorFile;
+    documentEditorSavedRef.current = null;
+    setDocumentEditorFile(null);
+    if (edited && selectedFile && edited.id === selectedFile.id) {
+      void loadPreview(edited);
+    }
   }
 
   function openArchiveEntry(entry: ArchiveEntry) {
@@ -722,6 +767,7 @@ export function WindowsExplorer() {
     } else {
       const file = listing.files.find((entry) => entry.id === item.id) ?? pinnedFiles.find((entry) => entry.id === item.id);
       if (file && getPreviewKind(file.mime_type, file.name) === "archive") void loadArchive(file);
+      else if (file && getWebEditorEngine(file.name, file.mime_type) && Number(file.size_bytes) < WEB_EDITOR_MAX_BYTES) openDocumentEditor(file);
       else window.open("/api/files/" + item.id + "/content", "_blank", "noopener,noreferrer");
     }
   }
@@ -1265,7 +1311,7 @@ export function WindowsExplorer() {
 
   useEffect(() => {
     function shortcuts(event: globalThis.KeyboardEvent) {
-      if (!user) return;
+      if (!user || documentEditorFile) return;
       const typing = event.target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName);
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s" && textEdit) { event.preventDefault(); if (dirtyEditPrompt) void resolveUnsavedEdit("save"); else void saveTextEdit(); return; }
       if ((event.ctrlKey || event.metaKey) && ["+", "=", "-", "_", "Add", "Subtract"].includes(event.key)) {
@@ -1297,7 +1343,7 @@ export function WindowsExplorer() {
     }
     window.addEventListener("keydown", shortcuts);
     return () => window.removeEventListener("keydown", shortcuts);
-  }, [user, visibleFolders, visibleFiles, selectedRefs, selectedFile, selected, isTrash, archiveView, archiveSelected, textEdit, dirtyEditPrompt]);
+  }, [user, documentEditorFile, visibleFolders, visibleFiles, selectedRefs, selectedFile, selected, isTrash, archiveView, archiveSelected, textEdit, dirtyEditPrompt]);
 
   useEffect(() => {
     const closeOutside = (event: globalThis.PointerEvent) => {
@@ -1342,10 +1388,16 @@ export function WindowsExplorer() {
   const usedGb = (storage.usedBytes / (1024 ** 3)).toFixed(3);
   const quotaGb = (storage.quotaBytes / (1024 ** 3)).toFixed(2);
   const selectedTxtFile = Boolean(selectedFile?.name.toLocaleLowerCase("en-US").endsWith(".txt"));
+  const selectedWebEditorEngine = selectedFile ? getWebEditorEngine(selectedFile.name, selectedFile.mime_type) : null;
+  const canOpenWebEditor = Boolean(selectedFile && !isTrash && selectedWebEditorEngine && Number(selectedFile.size_bytes) < WEB_EDITOR_MAX_BYTES);
   const editingSelectedFile = Boolean(textEdit && selectedTxtFile && textEdit.fileId === selectedFile?.id);
   const canEditSelectedFile = Boolean(selectedFile && !isTrash && selectedTxtFile && Number(selectedFile.size_bytes) < PREVIEW_LIMIT && preview.status === "ready" && preview.kind === "text");
+  const contextMenuFile = contextMenu?.item?.type === "file"
+    ? listing.files.find((entry) => entry.id === contextMenu.item?.id) ?? pinnedFiles.find((entry) => entry.id === contextMenu.item?.id) ?? null
+    : null;
+  const contextMenuWebEditable = Boolean(contextMenuFile && !isTrash && getWebEditorEngine(contextMenuFile.name, contextMenuFile.mime_type));
 
-  return <main className={"win-shell " + (sidebarOpen ? "is-sidebar-open " : "")} data-theme={theme} onDragOver={(event) => !archiveView && dropOver(event, isTrash ? null : current.id)} onDrop={(event) => !archiveView && void dropOnFolder(event, isTrash ? null : current.id)} style={{ "--win-preview-width": previewWidth + "px", "--win-modified-width": columnWidth.modified + "px", "--win-type-width": columnWidth.type + "px", "--win-size-width": columnWidth.size + "px" } as CSSProperties}>
+  return <><main className={"win-shell " + (sidebarOpen ? "is-sidebar-open " : "")} data-theme={theme} onDragOver={(event) => !archiveView && dropOver(event, isTrash ? null : current.id)} onDrop={(event) => !archiveView && void dropOnFolder(event, isTrash ? null : current.id)} style={{ "--win-preview-width": previewWidth + "px", "--win-modified-width": columnWidth.modified + "px", "--win-type-width": columnWidth.type + "px", "--win-size-width": columnWidth.size + "px" } as CSSProperties}>
     <input className="win-hidden" multiple onChange={(event: ChangeEvent<HTMLInputElement>) => void uploadFiles(event.target.files)} ref={fileInput} type="file" />
     <input className="win-hidden" multiple onChange={(event: ChangeEvent<HTMLInputElement>) => void handleFolderInput(event)} ref={folderInput} type="file" {...({ webkitdirectory: "" } as InputHTMLAttributes<HTMLInputElement>)} />
     {notice || busy ? <div className={"win-toast " + (notice ? "is-error" : "")} role={notice ? "alert" : "status"}>
@@ -1479,6 +1531,9 @@ export function WindowsExplorer() {
       {selectedTxtFile ? <div className="win-text-edit-toolbar">
         <span>{editingSelectedFile && textEdit?.draft !== textEdit?.original ? "수정됨" : isTrash ? "휴지통 파일은 읽기 전용입니다." : Number(selectedFile?.size_bytes) >= PREVIEW_LIMIT ? "20 MB 이상 파일은 읽기 전용입니다." : ""}</span>
         {editingSelectedFile ? <><button onClick={() => void saveTextEdit()} type="button">저장</button><button onClick={cancelTextEdit} type="button">취소</button></> : <button disabled={!canEditSelectedFile} onClick={beginTextEdit} type="button">편집</button>}
+      </div> : selectedWebEditorEngine && !archiveView ? <div className="win-text-edit-toolbar">
+        <span>{isTrash ? "휴지통 파일은 읽기 전용입니다." : Number(selectedFile?.size_bytes) >= WEB_EDITOR_MAX_BYTES ? "50 MB 이상 파일은 읽기 전용입니다." : selectedWebEditorEngine === "hwp" ? "한글(HWP/HWPX) 웹 편집기 지원" : "오피스 웹 편집기 지원"}</span>
+        <button className="win-edit-primary-button" disabled={!canOpenWebEditor} onClick={() => selectedFile && openDocumentEditor(selectedFile)} type="button">웹에서 편집</button>
       </div> : null}
       <div className="win-preview-top" onPointerDown={(event) => { if (event.ctrlKey) { event.preventDefault(); previewDragY.current = event.clientY; event.currentTarget.setPointerCapture(event.pointerId); } }} onPointerMove={(event) => { if (previewDragY.current !== null) { const delta = previewDragY.current - event.clientY; previewDragY.current = event.clientY; setPreviewZoom((value) => Math.max(0.5, Math.min(3, value + delta * 0.01))); } }} onPointerUp={() => { previewDragY.current = null; }}>
         <div className="win-preview-zoom" style={{ zoom: previewZoom }}>
@@ -1486,7 +1541,7 @@ export function WindowsExplorer() {
           : selected.length > 1 ? <div className="win-selection-summary"><div className="win-summary-icon"><FileText /></div><strong>{selected.length}개 항목 선택됨</strong><span>{formatFileSize(selectedBytes)}</span></div>
           : selectedFolder ? <div className="win-folder-summary"><ExplorerFolderIcon className="is-large" /><strong>{selectedFolder.name}</strong><span>{folderChildCount ?? 0}개 항목</span></div>
             : selectedFile && getPreviewKind(selectedFile.mime_type, selectedFile.name) === "archive" ? <div className="win-preview-placeholder"><Archive /></div>
-              : selectedFile ? editingSelectedFile && textEdit ? <EditableText value={textEdit.draft} onChange={(draft) => setTextEdit((old) => old ? { ...old, draft } : old)} /> : <PreviewContent preview={preview} />
+              : selectedFile ? editingSelectedFile && textEdit ? <EditableText value={textEdit.draft} onChange={(draft) => setTextEdit((old) => old ? { ...old, draft } : old)} /> : <PreviewContent onOpenEditor={canOpenWebEditor ? () => openDocumentEditor(selectedFile) : undefined} preview={preview} />
               : <div className="win-folder-summary"><ExplorerFolderIcon className="is-large" /><strong>{current.name}</strong><span>{totalItems}개 항목</span></div>}
         </div>
       </div>
@@ -1524,6 +1579,7 @@ export function WindowsExplorer() {
         <button className="is-danger" onClick={() => { const item = contextMenu.item!; setContextMenu(null); void permanentlyDeleteItems([item]); }} type="button"><Trash2 />영구 삭제</button>
       </> : contextMenu.item ? <>
         <button onClick={() => { setContextMenu(null); openNode(contextMenu.item!); }} type="button"><ArrowRight />열기</button>
+        {contextMenuWebEditable && contextMenuFile ? <button onClick={() => { setContextMenu(null); openDocumentEditor(contextMenuFile); }} type="button"><FileText />웹에서 편집</button> : null}
         <button onClick={() => { const item = contextMenu.item!; const surface = contextMenu.surface; setContextMenu(null); beginRename(item, surface); }} type="button"><Pencil />이름 바꾸기</button>
         <button onClick={() => { setClipboard({ action: "cut", items: [contextMenu.item!] }); setContextMenu(null); }} type="button"><Scissors />잘라내기</button>
         <button onClick={() => { setClipboard({ action: "copy", items: [contextMenu.item!] }); setContextMenu(null); }} type="button"><Copy />복사</button>
@@ -1533,7 +1589,8 @@ export function WindowsExplorer() {
         <button className="is-danger" onClick={() => { setContextMenu(null); void deleteItems([contextMenu.item!]); }} type="button"><Trash2 />휴지통으로 이동</button>
       </> : null}
     </div></div> : null}
-  </main>;
+  </main>
+  {documentEditorFile ? <DocumentEditorModal file={documentEditorFile} onClose={closeDocumentEditor} onFileSaved={handleDocumentEditorSaved} theme={theme} /> : null}</>;
 }
 
 function InlineNameEditor({ ariaLabel, dataKey, error, isSidebar = false, onBlur, onCancel, onChange, onConfirm, shaking, value }: {
@@ -1568,7 +1625,7 @@ function EditableText({ value, onChange }: { value: string; onChange: (value: st
   </div>;
 }
 
-function PreviewContent({ preview }: { preview: Preview }) {
+function PreviewContent({ onOpenEditor, preview }: { onOpenEditor?: () => void; preview: Preview }) {
   const [activeSheet, setActiveSheet] = useState(0);
   const codeLines = useMemo(() => preview.status === "ready" && preview.kind === "text" && !preview.file.name.toLowerCase().endsWith(".csv")
     ? hljs.highlightAuto(preview.text ?? "").value.split(/\r?\n/)
@@ -1577,7 +1634,7 @@ function PreviewContent({ preview }: { preview: Preview }) {
   if (preview.status === "idle") return <div className="win-preview-placeholder"><FileText /></div>;
   if (preview.status === "loading") return <div className="win-preview-placeholder"><LoaderCircle className="win-spin" /></div>;
   if (preview.status === "error") return <div className="win-preview-placeholder"><FileKindIcon file={preview.file} /><span>{preview.message}</span></div>;
-  if (preview.status === "blocked") return <div className="win-preview-large-notice"><FileKindIcon file={preview.file} /><strong>20 MB 이상 파일은 미리보기 및 편집이 제한됩니다</strong><span>{formatFileSize(Number(preview.file.size_bytes))}</span></div>;
+  if (preview.status === "blocked") return <div className="win-preview-large-notice"><FileKindIcon file={preview.file} /><strong>{onOpenEditor ? "20 MB 이상 파일은 미리보기가 생략됩니다" : "20 MB 이상 파일은 미리보기 및 편집이 제한됩니다"}</strong><span>{formatFileSize(Number(preview.file.size_bytes))}</span>{onOpenEditor ? <button onClick={onOpenEditor} type="button">웹 편집기에서 열기</button> : null}</div>;
   if (preview.kind === "archive") return <div className="win-preview-placeholder"><Archive /><span>압축 파일을 열면 내부 항목을 탐색할 수 있습니다.</span></div>;
   if (preview.kind === "image") return <img alt={preview.file.name} className="win-preview-image" src={preview.url} />;
   if (preview.kind === "pdf") return <iframe className="win-preview-frame" src={preview.url} title={preview.file.name} />;
@@ -1589,6 +1646,14 @@ function PreviewContent({ preview }: { preview: Preview }) {
       return <div className="win-preview-table-scroll"><table className="win-preview-table"><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell.replace(/^"|"$/g, "")}</td>)}</tr>)}</tbody></table></div>;
     }
     return <pre className="win-preview-code"><code>{codeLines.map((line, index) => <span key={index}><i>{index + 1}</i><b dangerouslySetInnerHTML={{ __html: line || " " }} /></span>)}</code></pre>;
+  }
+  if (preview.kind === "hwp" || preview.kind === "office") {
+    return <div className="win-preview-large-notice">
+      <FileKindIcon file={preview.file} />
+      <strong>{preview.file.name}</strong>
+      <span>{preview.kind === "hwp" ? "한글(HWP/HWPX) 문서를 브라우저에서 바로 열고 수정할 수 있습니다." : "오피스 문서를 브라우저에서 바로 열고 수정할 수 있습니다."}</span>
+      {onOpenEditor ? <button onClick={onOpenEditor} type="button">웹 편집기에서 열기</button> : null}
+    </div>;
   }
   if (preview.kind === "document" && preview.docxBuffer) return <DocxCanvas buffer={preview.docxBuffer} />;
   if (preview.kind === "spreadsheet" && preview.spreadsheet) {

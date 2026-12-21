@@ -201,6 +201,8 @@
 .win-file-icon { align-items: center; color: #a8c9ec; display: inline-flex; flex: 0 0 22px; height: 22px; justify-content: center; }
 .win-file-icon svg { height: 19px; width: 19px; }
 .win-file-pdf, .win-file-document { color: #ef8b83; }
+.win-file-hwp { color: #5ab8ff; }
+.win-file-office { color: #f0a868; }
 .win-file-image { color: #84c6a4; }
 .win-file-spreadsheet { color: #7bc596; }
 .win-file-video { color: #cf9be8; }
@@ -242,6 +244,8 @@
 .win-text-edit-toolbar { align-items: center; background: var(--win-panel); border-bottom: 1px solid var(--win-line); display: flex; flex: 0 0 38px; gap: 6px; padding: 0 10px; }
 .win-text-edit-toolbar > span { color: var(--win-muted); flex: 1; font-size: 11px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .win-text-edit-toolbar button { border: 1px solid var(--win-line); min-height: 26px; padding: 0 9px; }
+.win-text-edit-toolbar button.win-edit-primary-button { background: #1768b5; border-color: transparent; color: #fff; }
+.win-text-edit-toolbar button.win-edit-primary-button:hover:not(:disabled) { background: #1e7ad1 !important; color: #fff !important; }
 .win-text-edit-toolbar button:disabled { opacity: .45; }
 .win-preview-top { align-items: stretch; background: #242424; display: flex; flex: 1 1 auto; justify-content: center; min-height: 0; overflow: auto; padding: 0; }
 .win-preview-zoom { align-items: center; display: flex; flex: 1 0 100%; height: 100%; justify-content: center; min-height: 100%; min-width: 100%; }
@@ -335,6 +339,8 @@
 .win-shell[data-theme="light"] .win-text-editor-gutter { background: #f3f5f7; border-color: #d8dee4; color: #57606a; }
 .win-shell[data-theme="light"] .win-text-edit-toolbar { background: #f6f6f6; border-color: #ddd; }
 .win-shell[data-theme="light"] .win-text-edit-toolbar button { border-color: #d3d3d3; }
+.win-shell[data-theme="light"] .win-text-edit-toolbar button.win-edit-primary-button { background: #0878d4; border-color: transparent; color: #fff; }
+.win-shell[data-theme="light"] .win-text-edit-toolbar button.win-edit-primary-button:hover:not(:disabled) { background: #0666b6 !important; color: #fff !important; }
 .win-shell[data-theme="light"] .win-preview-placeholder, .win-shell[data-theme="light"] .win-folder-summary > span, .win-shell[data-theme="light"] .win-selection-summary > span { color: #666; }
 .win-shell[data-theme="light"] .win-preview-code { background: #fff; color: #1f2328; }
 .win-shell[data-theme="light"] .win-preview-code i { background: #f3f5f7; border-color: #d8dee4; color: #57606a; }

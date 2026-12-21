@@ -1,0 +1,238 @@
+"use client";
+
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { LoaderCircle } from "lucide-react";
+import { createViewerController, DocViewer, type DocumentClient } from "@p10node/office-engine";
+import {
+  getConvertedOfficeExtension,
+  getFileExtension,
+  getMimeTypeForExtension,
+  isDelimitedSpreadsheet
+} from "@/lib/file-utils";
+import type { CloudFile } from "@/lib/types";
+
+export type DocumentEditorHandle = {
+  save: () => Promise<boolean>;
+  saveAsHwpx?: () => Promise<boolean>;
+  hasUnsavedChanges: () => Promise<boolean>;
+};
+
+type OfficeEditorProps = {
+  editorRef?: Ref<DocumentEditorHandle>;
+  file: CloudFile;
+  onClose: () => void;
+  onDirtyChange: (dirty: boolean) => void;
+  onError: (message: string) => void;
+  onSaved: (file: CloudFile, message: string, converted?: boolean) => void;
+  onSavingChange: (saving: boolean) => void;
+  theme: "dark" | "light";
+};
+
+export function OfficeEditor({
+  editorRef,
+  file,
+  onClose,
+  onDirtyChange,
+  onError,
+  onSaved,
+  onSavingChange,
+  theme
+}: OfficeEditorProps) {
+  const [buffer, setBuffer] = useState<ArrayBuffer | null>(null);
+  const [loadError, setLoadError] = useState<string>("");
+  const [loading, setLoading] = useState(true);
+  const clientRef = useRef<DocumentClient | null>(null);
+  const dirtyRef = useRef(false);
+  const savingRef = useRef(false);
+  const controller = useMemo(() => createViewerController(), []);
+
+  useEffect(() => {
+    const abortController = new AbortController();
+    setLoading(true);
+    setLoadError("");
+    setBuffer(null);
+    clientRef.current = null;
+    dirtyRef.current = false;
+    onDirtyChange(false);
+
+    fetch(`/api/files/${file.id}/content`, {
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: abortController.signal
+    })
+      .then(async (response) => {
+        if (response.status === 401) {
+          window.dispatchEvent(new Event("cloud-session-expired"));
+        }
+        if (!response.ok) {
+          const payload = (await response.json().catch(() => ({}))) as { error?: string };
+          throw new Error(payload.error ?? "문서를 불러오지 못했습니다.");
+        }
+        return response.arrayBuffer();
+      })
+      .then((data) => {
+        if (!abortController.signal.aborted) {
+          setBuffer(data);
+          setLoading(false);
+        }
+      })
+      .catch((error: unknown) => {
+        if (abortController.signal.aborted) return;
+        const message = error instanceof Error ? error.message : "문서를 불러오지 못했습니다.";
+        setLoadError(message);
+        setLoading(false);
+        onError(message);
+      });
+
+    return () => {
+      abortController.abort();
+    };
+  }, [file.id, onDirtyChange, onError]);
+
+  const handleSave = useCallback(
+    async (blob: Blob, savedName: string) => {
+      if (savingRef.current) return;
+      savingRef.current = true;
+      onSavingChange(true);
+
+      try {
+        const convertedExt = getConvertedOfficeExtension(file.name);
+        if (convertedExt) {
+          const dotIndex = file.name.lastIndexOf(".");
+          const baseName = dotIndex > 0 ? file.name.slice(0, dotIndex) : file.name;
+          const targetName = savedName && getFileExtension(savedName) === convertedExt
+            ? savedName
+            : `${baseName}.${convertedExt}`;
+          const formData = new FormData();
+          formData.append("folderId", file.folder_id ?? "");
+          formData.append(
+            "file",
+            new File([blob], targetName, { type: getMimeTypeForExtension(convertedExt) })
+          );
+          const response = await fetch("/api/files/upload", {
+            body: formData,
+            credentials: "same-origin",
+            method: "POST"
+          });
+          const payload = (await response.json().catch(() => ({}))) as { error?: string; file?: CloudFile };
+          if (response.status === 401) {
+            window.dispatchEvent(new Event("cloud-session-expired"));
+          }
+          if (!response.ok || !payload.file) {
+            throw new Error(payload.error ?? "변환된 문서를 저장하지 못했습니다.");
+          }
+          dirtyRef.current = false;
+          onDirtyChange(false);
+          onSaved(
+            payload.file,
+            `원본을 유지하고 "${payload.file.name}" 파일로 저장했습니다.`,
+            true
+          );
+          return;
+        }
+
+        let payloadBlob = blob;
+        const extension = getFileExtension(file.name);
+        if (isDelimitedSpreadsheet(file.name) && clientRef.current) {
+          const separator = extension === "tsv" ? "\t" : ",";
+          payloadBlob = await clientRef.current.call("xlsx.text", 0, separator);
+        }
+
+        const response = await fetch(`/api/files/${file.id}/content`, {
+          body: payloadBlob,
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": getMimeTypeForExtension(extension)
+          },
+          method: "PUT"
+        });
+        const payload = (await response.json().catch(() => ({}))) as { error?: string; file?: CloudFile };
+        if (response.status === 401) {
+          window.dispatchEvent(new Event("cloud-session-expired"));
+        }
+        if (!response.ok || !payload.file) {
+          throw new Error(payload.error ?? "문서를 저장하지 못했습니다.");
+        }
+        dirtyRef.current = false;
+        onDirtyChange(false);
+        onSaved(payload.file, "저장했습니다.", false);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "문서를 저장하지 못했습니다.";
+        onError(message);
+        throw error;
+      } finally {
+        savingRef.current = false;
+        onSavingChange(false);
+      }
+    },
+    [file.folder_id, file.id, file.name, onDirtyChange, onError, onSaved, onSavingChange]
+  );
+
+  useImperativeHandle(
+    editorRef,
+    () => ({
+      save: async () => {
+        try {
+          await controller.save();
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      hasUnsavedChanges: async () => dirtyRef.current || controller.snapshot().dirty
+    }),
+    [controller]
+  );
+
+  if (loading) {
+    return (
+      <div className="doc-editor-state">
+        <LoaderCircle className="doc-editor-spin" />
+        <span>문서를 불러오는 중…</span>
+      </div>
+    );
+  }
+
+  if (loadError || !buffer) {
+    return (
+      <div className="doc-editor-state is-error">
+        <strong>문서를 열지 못했습니다</strong>
+        <span>{loadError || "파일 내용을 읽지 못했습니다."}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="doc-editor-surface">
+      <DocViewer
+        allowDownload
+        allowEdit
+        allowOpen={false}
+        allowSave
+        captureSelectAll={false}
+        controller={controller}
+        credentials="same-origin"
+        editable
+        fileMenu
+        locale="ko-KR"
+        name={file.name}
+        onClose={onClose}
+        onDirtyChange={(dirty) => {
+          dirtyRef.current = dirty;
+          onDirtyChange(dirty);
+        }}
+        onError={(error) => {
+          onError(error.message || "문서 편집기 오류가 발생했습니다.");
+        }}
+        onLoad={(client) => {
+          clientRef.current = client;
+        }}
+        onSave={handleSave}
+        src={buffer}
+        style={{ height: "100%", width: "100%" }}
+        theme={theme}
+        toolbar
+      />
+    </div>
+  );
+}

@@ -25,6 +25,7 @@ export type CloudFile = {
 export type PreviewKind =
   | "archive"
   | "document"
+  | "hwp"
   | "image"
   | "pdf"
   | "spreadsheet"
@@ -33,6 +34,8 @@ export type PreviewKind =
   | "audio"
   | "video"
   | "unsupported";
+
+export type WebEditorEngine = "office" | "hwp";
 
 export type FolderListing = {
   currentFolder: Folder | null;

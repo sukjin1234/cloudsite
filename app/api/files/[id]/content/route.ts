@@ -13,7 +13,12 @@ import {
 } from "@/lib/auth";
 import { execute, query } from "@/lib/db";
 import { getStoredFilePath } from "@/lib/file-storage";
-import { isUuid } from "@/lib/file-utils";
+import {
+  isBinaryEditableFile,
+  isServerEditableFile,
+  isUuid,
+  WEB_EDITOR_MAX_BYTES
+} from "@/lib/file-utils";
 import type { CloudFile } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -22,7 +27,7 @@ type FileRow = RowDataPacket & CloudFile;
 type Params = { params: Promise<{ id: string }> };
 const FILE_SELECT =
   "id, folder_id, name, mime_type, size_bytes, created_at, updated_at";
-const EDIT_LIMIT = 20 * 1024 * 1024;
+const TEXT_EDIT_LIMIT = 20 * 1024 * 1024;
 
 function encodeFilename(name: string) {
   return encodeURIComponent(name).replace(/['()*]/g, (character) =>
@@ -41,15 +46,30 @@ export async function PUT(request: Request, { params }: Params) {
       `SELECT ${FILE_SELECT} FROM cloud_files WHERE id = ? AND owner_id = ? AND deleted_at IS NULL LIMIT 1`,
       [id, context.user.id]
     );
-    if (!file || !file.name.toLocaleLowerCase("en-US").endsWith(".txt")) {
-      return jsonError("편집할 수 있는 텍스트 파일이 아닙니다.", 404);
+    if (!file) {
+      return jsonError("파일을 찾을 수 없습니다.", 404);
     }
-    if (Number(file.size_bytes) >= EDIT_LIMIT) return jsonError("20 MB 이상 파일은 편집할 수 없습니다.", 413);
+    if (!isServerEditableFile(file.name)) {
+      return jsonError("편집할 수 없는 파일 형식입니다.", 400);
+    }
+    const isBinary = isBinaryEditableFile(file.name);
+    const editLimit = isBinary ? WEB_EDITOR_MAX_BYTES : TEXT_EDIT_LIMIT;
+    const limitMb = Math.round(editLimit / (1024 * 1024));
+    if (Number(file.size_bytes) >= editLimit) {
+      return jsonError(`${limitMb} MB 이상 파일은 편집할 수 없습니다.`, 413);
+    }
 
     const declaredLength = Number(request.headers.get("content-length") ?? 0);
-    if (declaredLength >= EDIT_LIMIT) return jsonError("저장 가능한 파일 크기는 20 MB 미만입니다.", 413);
-    const content = Buffer.from(await request.text(), "utf8");
-    if (content.byteLength >= EDIT_LIMIT) return jsonError("저장 가능한 파일 크기는 20 MB 미만입니다.", 413);
+    if (declaredLength >= editLimit) {
+      return jsonError(`저장 가능한 파일 크기는 ${limitMb} MB 미만입니다.`, 413);
+    }
+    const content = Buffer.from(await request.arrayBuffer());
+    if (content.byteLength >= editLimit) {
+      return jsonError(`저장 가능한 파일 크기는 ${limitMb} MB 미만입니다.`, 413);
+    }
+    if (isBinary && content.byteLength === 0) {
+      return jsonError("빈 문서 파일은 저장할 수 없습니다.", 400);
+    }
 
     const [usage] = await query<RowDataPacket & { used_bytes: number; quota_bytes: number }>(
       "SELECT COALESCE(SUM(f.size_bytes), 0) AS used_bytes, u.storage_quota_bytes AS quota_bytes FROM cloud_users u LEFT JOIN cloud_files f ON f.owner_id = u.id WHERE u.id = ? GROUP BY u.id",
