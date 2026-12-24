@@ -36,9 +36,22 @@ type CachedPwv = {
   checkedAt: number;
 };
 
-const revokedSessions = new Map<string, number>();
-const userPwvCache = new Map<string, CachedPwv>();
-const pendingPwvRefresh = new Set<string>();
+type AuthGlobalState = {
+  revokedSessions: Map<string, number>;
+  userPwvCache: Map<string, CachedPwv>;
+  pendingPwvRefresh: Map<string, Promise<string | null>>;
+};
+
+const globalAuth = globalThis as typeof globalThis & { __cloudAuthState?: AuthGlobalState };
+const authState: AuthGlobalState =
+  globalAuth.__cloudAuthState ??
+  (globalAuth.__cloudAuthState = {
+    revokedSessions: new Map<string, number>(),
+    userPwvCache: new Map<string, CachedPwv>(),
+    pendingPwvRefresh: new Map<string, Promise<string | null>>()
+  });
+
+const { revokedSessions, userPwvCache, pendingPwvRefresh } = authState;
 
 function getSessionSecret() {
   const secret = process.env.SESSION_SECRET;
@@ -77,24 +90,28 @@ function pruneRevokedSessions(nowSeconds: number) {
   }
 }
 
-async function refreshUserPwv(userId: string): Promise<string | null> {
-  if (pendingPwvRefresh.has(userId)) {
-    return userPwvCache.get(userId)?.pwv ?? null;
+function refreshUserPwv(userId: string): Promise<string | null> {
+  const inFlight = pendingPwvRefresh.get(userId);
+  if (inFlight) {
+    return inFlight;
   }
-  pendingPwvRefresh.add(userId);
-  try {
-    const [row] = await query<RowDataPacket & { password_hash: string }>(
-      "SELECT password_hash FROM cloud_users WHERE id = ? LIMIT 1",
-      [userId]
-    );
-    const pwv = row?.password_hash ? createPasswordVersion(row.password_hash) : null;
-    userPwvCache.set(userId, { pwv, checkedAt: Date.now() });
-    return pwv;
-  } catch {
-    return userPwvCache.get(userId)?.pwv ?? null;
-  } finally {
-    pendingPwvRefresh.delete(userId);
-  }
+  const task = (async () => {
+    try {
+      const [row] = await query<RowDataPacket & { password_hash: string }>(
+        "SELECT password_hash FROM cloud_users WHERE id = ? LIMIT 1",
+        [userId]
+      );
+      const pwv = row?.password_hash ? createPasswordVersion(row.password_hash) : null;
+      userPwvCache.set(userId, { pwv, checkedAt: Date.now() });
+      return pwv;
+    } catch {
+      return userPwvCache.get(userId)?.pwv ?? null;
+    } finally {
+      pendingPwvRefresh.delete(userId);
+    }
+  })();
+  pendingPwvRefresh.set(userId, task);
+  return task;
 }
 
 export async function verifyActiveSessionUser(userId: string, pwv: string): Promise<boolean> {
@@ -252,12 +269,17 @@ export function getSessionCookieOptions() {
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+function normalizeHost(host: string) {
+  return host.trim().toLowerCase().replace(/:(80|443)$/, "");
+}
+
 function getExpectedHost(request: Request): string | null {
   const raw =
     request.headers.get("x-forwarded-host") ||
     request.headers.get("host");
   if (!raw) return null;
-  return raw.split(",")[0]?.trim().toLowerCase() || null;
+  const first = raw.split(",")[0];
+  return first ? normalizeHost(first) || null : null;
 }
 
 export function verifySameOrigin(request: Request): NextResponse | null {
@@ -274,7 +296,7 @@ export function verifySameOrigin(request: Request): NextResponse | null {
   const origin = request.headers.get("origin");
   if (origin) {
     try {
-      const originHost = new URL(origin).host.toLowerCase();
+      const originHost = normalizeHost(new URL(origin).host);
       if (!expectedHost || originHost !== expectedHost) {
         return NextResponse.json({ error: "허용되지 않은 교차 출처 요청입니다." }, { status: 403 });
       }
@@ -287,7 +309,7 @@ export function verifySameOrigin(request: Request): NextResponse | null {
   const referer = request.headers.get("referer");
   if (referer && expectedHost) {
     try {
-      if (new URL(referer).host.toLowerCase() !== expectedHost) {
+      if (normalizeHost(new URL(referer).host) !== expectedHost) {
         return NextResponse.json({ error: "허용되지 않은 교차 출처 요청입니다." }, { status: 403 });
       }
     } catch {

@@ -9,7 +9,12 @@ type RateLimitResult = {
 };
 
 const MAX_STORE_ENTRIES = 10_000;
-const stores = new Map<string, Map<string, RateLimitEntry>>();
+const globalRateLimit = globalThis as typeof globalThis & {
+  __cloudRateLimitStores?: Map<string, Map<string, RateLimitEntry>>;
+};
+const stores =
+  globalRateLimit.__cloudRateLimitStores ??
+  (globalRateLimit.__cloudRateLimitStores = new Map<string, Map<string, RateLimitEntry>>());
 
 function getStore(bucket: string) {
   let store = stores.get(bucket);
