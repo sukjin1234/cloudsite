@@ -141,7 +141,8 @@ export async function GET(request: Request) {
     ]);
     return NextResponse.json({ files, folders });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "휴지통을 불러오지 못했습니다.", 500);
+    console.error("[trash/get] failed:", error);
+    return jsonError("휴지통을 불러오지 못했습니다.", 500);
   }
 }
 
@@ -243,7 +244,8 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ ok: true });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "휴지통 작업을 완료하지 못했습니다.", 500);
+    console.error("[trash/post] failed:", error);
+    return jsonError("휴지통 작업을 완료하지 못했습니다.", 500);
   }
 }
 
@@ -266,6 +268,7 @@ export async function DELETE(request: Request) {
     await permanentlyDelete(context.user.id, files, roots.map((folder) => folder.id));
     return NextResponse.json({ ok: true });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "휴지통을 비우지 못했습니다.", 500);
+    console.error("[trash/delete] failed:", error);
+    return jsonError("휴지통을 비우지 못했습니다.", 500);
   }
 }

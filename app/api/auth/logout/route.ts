@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { getSessionCookieOptions, SESSION_COOKIE, verifySameOrigin } from "@/lib/auth";
+import {
+  getSessionCookieOptions,
+  revokeSessionFromRequest,
+  SESSION_COOKIE,
+  verifySameOrigin
+} from "@/lib/auth";
 
 export const runtime = "nodejs";
 
@@ -9,7 +14,11 @@ export async function POST(request: Request) {
     return originError;
   }
 
-  const response = NextResponse.json({ ok: true });
+  revokeSessionFromRequest(request);
+  const response = NextResponse.json(
+    { ok: true },
+    { headers: { "Cache-Control": "no-store" } }
+  );
   response.cookies.set(SESSION_COOKIE, "", {
     ...getSessionCookieOptions(),
     expires: new Date(0),

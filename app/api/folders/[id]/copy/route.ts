@@ -152,6 +152,7 @@ export async function POST(request: Request, { params }: Params) {
       await execute("DELETE FROM cloud_folders WHERE id = ? AND owner_id = ?", [folderId, context.user.id]).catch(() => undefined);
     }
     await Promise.all(copiedPaths.map((path) => unlink(path).catch(() => undefined)));
-    return jsonError(error instanceof Error ? error.message : "폴더를 복사하지 못했습니다.", 500);
+    console.error("[folders/copy] failed:", error);
+    return jsonError("폴더를 복사하지 못했습니다.", 500);
   }
 }

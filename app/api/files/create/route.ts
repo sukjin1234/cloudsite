@@ -97,6 +97,7 @@ export async function POST(request: Request) {
       throw error;
     }
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "파일을 만들지 못했습니다.", 500);
+    console.error("[files/create] failed:", error);
+    return jsonError("파일을 만들지 못했습니다.", 500);
   }
 }

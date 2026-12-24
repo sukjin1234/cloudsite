@@ -11,6 +11,7 @@ import {
   requireUser,
   verifyFilePreviewToken
 } from "@/lib/auth";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { execute, query } from "@/lib/db";
 import { getStoredFilePath } from "@/lib/file-storage";
 import {
@@ -136,12 +137,22 @@ export async function PUT(request: Request, { params }: Params) {
 export async function GET(request: Request, { params }: Params) {
   const { id } = await params;
   const token = new URL(request.url).searchParams.get("token");
-  const previewAccess = token ? verifyFilePreviewToken(token) : null;
-  if (previewAccess && previewAccess.fileId !== id) {
-    return jsonError("파일을 찾을 수 없습니다.", 404);
+  let previewAccess: { fileId: string; ownerId: string } | null = null;
+  if (token) {
+    previewAccess = verifyFilePreviewToken(token);
+    if (!previewAccess || previewAccess.fileId !== id) {
+      const limit = checkRateLimit("preview-token-invalid", getClientIp(request), 30, 10 * 60 * 1000);
+      if (!limit.allowed) {
+        return NextResponse.json(
+          { error: "요청이 너무 많습니다. 잠시 후 다시 시도하세요." },
+          { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
+        );
+      }
+      return jsonError("유효하지 않거나 만료된 미리보기 링크입니다.", 401);
+    }
   }
   const context = previewAccess
-    ? { user: { id: previewAccess.ownerId, username: "" } }
+    ? { user: { id: previewAccess.ownerId, username: "" }, pwv: "" }
     : requireUser(request);
   if (isAuthError(context)) {
     return context.errorResponse;

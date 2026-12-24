@@ -46,6 +46,7 @@ export async function GET(request: Request, { params }: Params) {
       url: `${contentUrl}?${params.toString()}`
     });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "미리보기를 열지 못했습니다.", 500);
+    console.error("[files/preview] failed:", error);
+    return jsonError("미리보기를 열지 못했습니다.", 500);
   }
 }

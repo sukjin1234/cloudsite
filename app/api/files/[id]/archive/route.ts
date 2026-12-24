@@ -30,6 +30,7 @@ export async function GET(request: Request, { params }: Params) {
     if (currentPath && !entries.some((entry) => entry.path === currentPath || entry.path.startsWith(currentPath + "/"))) return jsonError("압축 파일 내부 경로를 찾을 수 없습니다.", 404);
     return NextResponse.json({ file, path: currentPath, entries: listArchiveChildren(entries, currentPath) }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "압축 파일을 열지 못했습니다.", 500);
+    console.error("[files/archive] failed:", error);
+    return jsonError("압축 파일을 열지 못했습니다.", 500);
   }
 }

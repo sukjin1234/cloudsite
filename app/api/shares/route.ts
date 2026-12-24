@@ -1,20 +1,40 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
-import { isAuthError, jsonError, requireUser } from "@/lib/auth";
+import { isAuthError, jsonError, readJsonBody, requireUser } from "@/lib/auth";
 import { execute, query } from "@/lib/db";
 import { hashPassword } from "@/lib/password";
 import { isUuid } from "@/lib/file-utils";
 
 export const runtime = "nodejs";
 
+function buildShareUrl(request: Request, token: string) {
+  const host = (request.headers.get("x-forwarded-host") || request.headers.get("host") || "")
+    .split(",")[0]
+    ?.trim();
+  const protoHeader = (request.headers.get("x-forwarded-proto") || "").split(",")[0]?.trim().toLowerCase();
+  const proto = protoHeader === "https" || protoHeader === "http" ? protoHeader : "https";
+  if (host && /^[a-zA-Z0-9._:-]+$/.test(host)) {
+    return `${proto}://${host}/share/${token}`;
+  }
+  return `/share/${token}`;
+}
+
 export async function POST(request: Request) {
   const context = requireUser(request);
   if (isAuthError(context)) return context.errorResponse;
-  const payload = await request.json().catch(() => null);
-  const { id, type } = payload ?? {};
+  const { data: payload, tooLarge } = await readJsonBody<{
+    id?: unknown;
+    type?: unknown;
+    permission?: unknown;
+    expiresAt?: unknown;
+    password?: unknown;
+  }>(request, 8 * 1024);
+  if (tooLarge) return jsonError("요청 크기가 너무 큽니다.", 413);
+  const id = typeof payload?.id === "string" ? payload.id : "";
+  const type = payload?.type === "file" || payload?.type === "folder" ? payload.type : null;
   const permission = payload?.permission === "edit" ? "edit" : payload?.permission === "read" ? "read" : null;
-  if (!isUuid(id) || !["file", "folder"].includes(type) || !permission) return jsonError("공유 정보가 올바르지 않습니다.");
+  if (!isUuid(id) || !type || !permission) return jsonError("공유 정보가 올바르지 않습니다.");
   const expiresAt = typeof payload?.expiresAt === "string" && payload.expiresAt
     ? new Date(payload.expiresAt)
     : null;
@@ -35,8 +55,9 @@ export async function POST(request: Request) {
       "INSERT INTO cloud_shares (id, owner_id, file_id, folder_id, token, permission, password_hash, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       [shareId, context.user.id, type === "file" ? id : null, type === "folder" ? id : null, token, permission, passwordHash, expiresAt]
     );
-    return NextResponse.json({ url: new URL(`/share/${token}`, request.url).toString() }, { status: 201 });
+    return NextResponse.json({ url: buildShareUrl(request, token) }, { status: 201 });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "공유 링크를 만들지 못했습니다.", 500);
+    console.error("[shares/post] failed:", error);
+    return jsonError("공유 링크를 만들지 못했습니다.", 500);
   }
 }

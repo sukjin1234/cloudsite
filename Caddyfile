@@ -9,6 +9,9 @@
 		Referrer-Policy "no-referrer"
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 	}
+	request_body {
+		max_size 520MB
+	}
 }
 
 {$SERVER_PUBLIC_IP} {
@@ -19,11 +22,15 @@
 	}
 
 	import security_headers
-	reverse_proxy app:3000
+	reverse_proxy app:3000 {
+		header_up X-Real-IP {remote_host}
+	}
 }
 
 whdo.kro.kr {
 	import security_headers
 	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
-	reverse_proxy app:3000
+	reverse_proxy app:3000 {
+		header_up X-Real-IP {remote_host}
+	}
 }

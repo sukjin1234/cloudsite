@@ -173,6 +173,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     if (workDirectory) await rm(resolve(/*turbopackIgnore: true*/ workDirectory), { recursive: true, force: true }).catch(() => undefined);
-    return jsonError(error instanceof Error ? error.message : "압축 파일을 만들지 못했습니다.", 500);
+    console.error("[download-zip] failed:", error);
+    return jsonError("압축 파일을 만들지 못했습니다.", 500);
   }
 }

@@ -67,6 +67,7 @@ export async function POST(request: Request, { params }: Params) {
     );
     return NextResponse.json({ file }, { status: 201 });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "파일을 복사하지 못했습니다.", 500);
+    console.error("[files/copy] failed:", error);
+    return jsonError("파일을 복사하지 못했습니다.", 500);
   }
 }

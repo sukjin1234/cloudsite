@@ -166,12 +166,17 @@ export async function POST(request: Request) {
       if (isDuplicateEntry(error)) {
         return jsonError("같은 폴더에 같은 이름의 파일이 이미 있습니다.", 409);
       }
-      return jsonError(error instanceof Error ? error.message : "파일 정보를 저장하지 못했습니다.", 500);
+      console.error("[files/upload/db] failed:", error);
+      return jsonError("파일 정보를 저장하지 못했습니다.", 500);
     }
   } catch (error) {
     await unlink(temporaryPath).catch(() => undefined);
-    const message = error instanceof Error ? error.message : "파일 업로드에 실패했습니다.";
+    console.error("[files/upload] failed:", error);
+    const message = error instanceof Error ? error.message : "";
     const status = message.includes("500MB") ? 413 : 400;
-    return jsonError(message, status);
+    const safeMessage = message.includes("500MB")
+      ? "파일은 500MB 이하로 업로드할 수 있습니다."
+      : "파일 업로드에 실패했습니다.";
+    return jsonError(safeMessage, status);
   }
 }

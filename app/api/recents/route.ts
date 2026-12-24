@@ -32,6 +32,7 @@ export async function GET(request: Request) {
     );
     return NextResponse.json({ items });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "최근 항목을 불러오지 못했습니다.", 500);
+    console.error("[recents] failed:", error);
+    return jsonError("최근 항목을 불러오지 못했습니다.", 500);
   }
 }

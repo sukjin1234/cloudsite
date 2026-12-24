@@ -3,7 +3,7 @@ node_modules/
 out/
 dist/
 coverage/
-uploads/
+/uploads/
 .env
 .env*.local
 *.log

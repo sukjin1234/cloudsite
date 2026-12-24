@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
-import { jsonError, verifySameOrigin } from "@/lib/auth";
+import { jsonError, readJsonBody, verifySameOrigin } from "@/lib/auth";
 import { execute, query } from "@/lib/db";
 import { verifyPassword } from "@/lib/password";
 import { checkRateLimit, getClientIp, peekRateLimit, resetRateLimit } from "@/lib/rate-limit";
@@ -14,8 +14,21 @@ type ShareRow = RowDataPacket & {
 };
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{20,48}$/;
+const SHARE_LOOKUP_WINDOW_MS = 5 * 60 * 1000;
+const SHARE_LOOKUP_LIMIT = 60;
 const SHARE_PW_WINDOW_MS = 15 * 60 * 1000;
 const SHARE_PW_LIMIT = 10;
+
+function checkShareLookupLimit(request: Request) {
+  const limit = checkRateLimit("share-lookup", getClientIp(request), SHARE_LOOKUP_LIMIT, SHARE_LOOKUP_WINDOW_MS);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "요청이 너무 많습니다. 잠시 후 다시 시도하세요." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
+    );
+  }
+  return null;
+}
 
 async function getShare(token: string, request: Request) {
   const [share] = await query<ShareRow>(
@@ -71,6 +84,8 @@ async function assertSharedNode(share: ShareRow, type: "file" | "folder", id: st
 }
 
 export async function GET(request: Request, { params }: Params) {
+  const limited = checkShareLookupLimit(request);
+  if (limited) return limited;
   const { token } = await params;
   if (!TOKEN_PATTERN.test(token)) return jsonError("공유 링크를 찾을 수 없습니다.", 404);
   try {
@@ -119,6 +134,8 @@ export async function GET(request: Request, { params }: Params) {
 export async function PATCH(request: Request, { params }: Params) {
   const originError = verifySameOrigin(request);
   if (originError) return originError;
+  const limited = checkShareLookupLimit(request);
+  if (limited) return limited;
 
   const { token } = await params;
   if (!TOKEN_PATTERN.test(token)) return jsonError("공유 링크를 찾을 수 없습니다.", 404);
@@ -134,9 +151,11 @@ export async function PATCH(request: Request, { params }: Params) {
     if (access.status === "password") return jsonError("공유 링크를 확인하세요.", 401);
     const { share } = access;
     if (share.permission !== "edit") return jsonError("이 공유 링크는 읽기 전용입니다.", 403);
-    const payload = await request.json().catch(() => null);
-    const { id, type } = payload ?? {};
-    if (!isUuid(id) || !["file", "folder"].includes(type)) return jsonError("항목 정보가 올바르지 않습니다.");
+    const { data: payload, tooLarge } = await readJsonBody<{ id?: unknown; type?: unknown; name?: unknown }>(request, 8 * 1024);
+    if (tooLarge) return jsonError("요청 크기가 너무 큽니다.", 413);
+    const id = typeof payload?.id === "string" ? payload.id : "";
+    const type = payload?.type === "file" || payload?.type === "folder" ? payload.type : null;
+    if (!isUuid(id) || !type) return jsonError("항목 정보가 올바르지 않습니다.");
     let name: string;
     try { name = validateWindowsDisplayName(payload?.name, { label: "이름", maxLength: type === "folder" ? 80 : 180 }); }
     catch (error) { return jsonError(error instanceof Error ? error.message : "이름이 올바르지 않습니다."); }
@@ -165,6 +184,8 @@ export async function PATCH(request: Request, { params }: Params) {
 export async function DELETE(request: Request, { params }: Params) {
   const originError = verifySameOrigin(request);
   if (originError) return originError;
+  const limited = checkShareLookupLimit(request);
+  if (limited) return limited;
 
   const { token } = await params;
   if (!TOKEN_PATTERN.test(token)) return jsonError("공유 링크를 찾을 수 없습니다.", 404);
@@ -180,9 +201,11 @@ export async function DELETE(request: Request, { params }: Params) {
     if (access.status === "password") return jsonError("공유 링크를 확인하세요.", 401);
     const { share } = access;
     if (share.permission !== "edit") return jsonError("이 공유 링크는 읽기 전용입니다.", 403);
-    const payload = await request.json().catch(() => null);
-    const { id, type } = payload ?? {};
-    if (!isUuid(id) || !["file", "folder"].includes(type)) return jsonError("항목 정보가 올바르지 않습니다.");
+    const { data: payload, tooLarge } = await readJsonBody<{ id?: unknown; type?: unknown }>(request, 8 * 1024);
+    if (tooLarge) return jsonError("요청 크기가 너무 큽니다.", 413);
+    const id = typeof payload?.id === "string" ? payload.id : "";
+    const type = payload?.type === "file" || payload?.type === "folder" ? payload.type : null;
+    if (!isUuid(id) || !type) return jsonError("항목 정보가 올바르지 않습니다.");
 
     if (!(await assertSharedNode(share, type, id))) return jsonError("공유 범위를 벗어난 항목입니다.", 403);
     if (type === "file") {

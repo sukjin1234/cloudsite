@@ -35,6 +35,11 @@ function pruneStore(store: Map<string, RateLimitEntry>, now: number) {
 }
 
 export function getClientIp(request: Request): string {
+  // Caddy explicitly sets X-Real-IP to {remote_host} (the verified TCP peer address).
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp && realIp.length <= 64) {
+    return realIp;
+  }
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
     const parts = forwarded
@@ -45,10 +50,6 @@ export function getClientIp(request: Request): string {
     if (candidate && candidate.length <= 64) {
       return candidate;
     }
-  }
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp && realIp.length <= 64) {
-    return realIp;
   }
   return "unknown";
 }

@@ -20,6 +20,7 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    pids_limit: 256
 
   caddy:
     image: caddy:2.11.7-alpine

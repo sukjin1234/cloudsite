@@ -59,7 +59,8 @@ export async function GET(request: Request) {
       folders
     });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "목록을 불러오지 못했습니다.", 500);
+    console.error("[folders/get] failed:", error);
+    return jsonError("목록을 불러오지 못했습니다.", 500);
   }
 }
 
@@ -122,6 +123,7 @@ export async function POST(request: Request) {
     if (isDuplicateEntry(error)) {
       return jsonError("같은 이름의 폴더가 이미 있습니다.", 409);
     }
-    return jsonError(error instanceof Error ? error.message : "폴더를 만들지 못했습니다.", 500);
+    console.error("[folders/post] failed:", error);
+    return jsonError("폴더를 만들지 못했습니다.", 500);
   }
 }

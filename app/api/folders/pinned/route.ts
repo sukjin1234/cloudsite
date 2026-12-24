@@ -22,6 +22,7 @@ export async function GET(request: Request) {
     ]);
     return NextResponse.json({ files, folders });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "고정 폴더를 불러오지 못했습니다.", 500);
+    console.error("[folders/pinned] failed:", error);
+    return jsonError("고정 폴더를 불러오지 못했습니다.", 500);
   }
 }

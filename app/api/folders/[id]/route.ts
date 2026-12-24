@@ -132,7 +132,8 @@ export async function PATCH(request: Request, { params }: Params) {
     if (isDuplicateEntry(error)) {
       return jsonError("같은 이름의 폴더가 이미 있습니다.", 409);
     }
-    return jsonError(error instanceof Error ? error.message : "폴더 이름을 바꾸지 못했습니다.", 500);
+    console.error("[folders/patch] failed:", error);
+    return jsonError("폴더 이름을 바꾸지 못했습니다.", 500);
   }
 }
 
@@ -181,6 +182,7 @@ export async function DELETE(request: Request, { params }: Params) {
     );
     return NextResponse.json({ ok: true });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "폴더를 삭제하지 못했습니다.", 500);
+    console.error("[folders/delete] failed:", error);
+    return jsonError("폴더를 삭제하지 못했습니다.", 500);
   }
 }

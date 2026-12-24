@@ -108,7 +108,8 @@ export async function PATCH(request: Request, { params }: Params) {
     if (isDuplicateEntry(error)) {
       return jsonError("같은 폴더에 같은 이름의 파일이 이미 있습니다.", 409);
     }
-    return jsonError(error instanceof Error ? error.message : "파일을 수정하지 못했습니다.", 500);
+    console.error("[files/patch] failed:", error);
+    return jsonError("파일을 수정하지 못했습니다.", 500);
   }
 }
 
@@ -137,6 +138,7 @@ export async function DELETE(request: Request, { params }: Params) {
     );
     return NextResponse.json({ ok: true });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "파일을 삭제하지 못했습니다.", 500);
+    console.error("[files/delete] failed:", error);
+    return jsonError("파일을 삭제하지 못했습니다.", 500);
   }
 }

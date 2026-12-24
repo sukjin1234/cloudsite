@@ -25,7 +25,8 @@ export async function GET(request: Request) {
     ]);
     return NextResponse.json({ files, folders });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "태그 항목을 불러오지 못했습니다.", 500);
+    console.error("[tags/get] failed:", error);
+    return jsonError("태그 항목을 불러오지 못했습니다.", 500);
   }
 }
 
@@ -46,6 +47,7 @@ export async function PATCH(request: Request) {
     if (!result.affectedRows) return jsonError("항목을 찾을 수 없습니다.", 404);
     return NextResponse.json({ ok: true, tags: [...new Set(tags)] });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "태그를 저장하지 못했습니다.", 500);
+    console.error("[tags/patch] failed:", error);
+    return jsonError("태그를 저장하지 못했습니다.", 500);
   }
 }

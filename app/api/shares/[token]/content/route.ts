@@ -22,6 +22,13 @@ function encodeFilename(name: string) {
 }
 
 export async function GET(request: Request, { params }: Params) {
+  const lookupLimit = checkRateLimit("share-lookup", getClientIp(request), 60, 5 * 60 * 1000);
+  if (!lookupLimit.allowed) {
+    return NextResponse.json(
+      { error: "요청이 너무 많습니다. 잠시 후 다시 시도하세요." },
+      { status: 429, headers: { "Retry-After": String(lookupLimit.retryAfterSeconds) } }
+    );
+  }
   const { token } = await params;
   if (!/^[A-Za-z0-9_-]{20,48}$/.test(token)) return jsonError("공유 링크를 찾을 수 없습니다.", 404);
   try {

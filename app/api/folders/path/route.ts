@@ -25,6 +25,7 @@ export async function GET(request: Request) {
     if (!path.length) return jsonError("폴더를 찾을 수 없습니다.", 404);
     return NextResponse.json({ path });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "폴더 경로를 불러오지 못했습니다.", 500);
+    console.error("[folders/path] failed:", error);
+    return jsonError("폴더 경로를 불러오지 못했습니다.", 500);
   }
 }
