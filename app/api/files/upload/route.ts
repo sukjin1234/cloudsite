@@ -102,7 +102,7 @@ export async function POST(request: Request) {
     const folderId = normalizeOptionalUuid(rawFolderId);
     if (folderId) {
       const [folder] = await query<RowDataPacket & { id: string }>(
-        "SELECT id FROM cloud_folders WHERE id = ? AND owner_id = ? LIMIT 1",
+        "SELECT id FROM cloud_folders WHERE id = ? AND owner_id = ? AND deleted_at IS NULL LIMIT 1",
         [folderId, context.user.id]
       );
       if (!folder) {

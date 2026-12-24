@@ -19,7 +19,8 @@ export async function GET(request: Request) {
   } catch {
     return jsonError("검색 위치가 올바르지 않습니다.");
   }
-  const pattern = `%${search}%`;
+  const escapedSearch = search.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+  const pattern = `%${escapedSearch}%`;
   try {
     const recursiveScope = params.get("scope") === "current";
     const scopeCte = recursiveScope
@@ -42,19 +43,20 @@ export async function GET(request: Request) {
     const [folders, files] = await Promise.all([
       query<RowDataPacket & Folder>(
         `${scopeCte} SELECT id, parent_id, name, created_at, updated_at, tags, is_pinned, pin_order FROM cloud_folders
-         WHERE owner_id = ? AND deleted_at IS NULL AND name LIKE ? ${scopeSql}
+         WHERE owner_id = ? AND deleted_at IS NULL AND name LIKE ? ESCAPE '\\\\' ${scopeSql}
          ORDER BY name LIMIT 1000`,
         [...scopeValues, context.user.id, pattern, ...(recursiveScope ? [parentId] : [])]
       ),
       query<RowDataPacket & CloudFile>(
         `${scopeCte} SELECT id, folder_id, name, mime_type, size_bytes, created_at, updated_at, tags FROM cloud_files
-         WHERE owner_id = ? AND deleted_at IS NULL AND name LIKE ? ${fileScopeSql}
+         WHERE owner_id = ? AND deleted_at IS NULL AND name LIKE ? ESCAPE '\\\\' ${fileScopeSql}
          ORDER BY name LIMIT 1000`,
         [...scopeValues, context.user.id, pattern, ...(recursiveScope ? [parentId] : [])]
       )
     ]);
     return NextResponse.json({ files, folders });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "검색하지 못했습니다.", 500);
+    console.error("[search] failed:", error);
+    return jsonError("검색하지 못했습니다.", 500);
   }
 }

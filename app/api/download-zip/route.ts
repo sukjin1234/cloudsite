@@ -8,7 +8,7 @@ import type { RowDataPacket } from "mysql2/promise";
 import { isAuthError, jsonError, requireUser } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { getStoredFilePath, getUploadRoot } from "@/lib/file-storage";
-import { runArchiveWorker } from "@/lib/archive-utils";
+import { normalizeArchivePath, runArchiveWorker } from "@/lib/archive-utils";
 import { isUuid, validateDisplayName } from "@/lib/file-utils";
 
 export const runtime = "nodejs";
@@ -45,6 +45,8 @@ async function linkOrCopy(source: string, target: string) {
     await copyFile(source, target);
   }
 }
+
+const MAX_ARCHIVE_FILES = 5_000;
 
 export async function POST(request: Request) {
   const context = requireUser(request);
@@ -105,7 +107,19 @@ export async function POST(request: Request) {
       directories.push(...folderRows.map((folder) => `${folder.archive_name}/`));
       files.push(...fileRows.map((file) => ({ id: file.id, path: file.archive_name })));
       rootNames.push(root.name);
+      if (files.length + directories.length > MAX_ARCHIVE_FILES) {
+        return jsonError("한 번에 압축할 수 있는 항목 수를 초과했습니다.", 413);
+      }
     }
+
+    const safeDirectories = directories
+      .map((entry) => normalizeArchivePath(entry))
+      .filter((entry): entry is string => Boolean(entry));
+    const safeFiles = files.map((file) => {
+      const normalized = normalizeArchivePath(file.path);
+      if (!normalized) throw new Error("압축할 파일 경로가 올바르지 않습니다.");
+      return { id: file.id, path: normalized };
+    });
 
     const label = items.length === 1 && (items as Entry[])[0].type === "folder"
       ? rootNames[0]
@@ -116,19 +130,34 @@ export async function POST(request: Request) {
       await mkdir(getUploadRoot(), { recursive: true });
       const base = await mkdtemp(join(getUploadRoot(), ".compress-"));
       workDirectory = base;
-      const stageDirectory = join(base, "files");
-      const outputPath = join(base, outputName);
+      const stageDirectory = resolve(base, "files");
+      const outputPath = resolve(base, outputName);
+      if (dirname(outputPath) !== resolve(base)) {
+        throw new Error("압축 파일 이름이 올바르지 않습니다.");
+      }
       await mkdir(stageDirectory, { recursive: true, mode: 0o700 });
-      for (const folderPath of directories) await mkdir(join(stageDirectory, folderPath), { recursive: true });
-      for (const file of files) await linkOrCopy(getStoredFilePath(context.user.id, file.id), join(stageDirectory, file.path));
+      for (const folderPath of safeDirectories) {
+        const targetDir = resolve(stageDirectory, folderPath);
+        if (!targetDir.startsWith(stageDirectory + "/") && !targetDir.startsWith(stageDirectory + "\\")) {
+          throw new Error("압축 폴더 경로가 올바르지 않습니다.");
+        }
+        await mkdir(targetDir, { recursive: true });
+      }
+      for (const file of safeFiles) {
+        const targetFile = resolve(stageDirectory, file.path);
+        if (!targetFile.startsWith(stageDirectory + "/") && !targetFile.startsWith(stageDirectory + "\\")) {
+          throw new Error("압축 파일 경로가 올바르지 않습니다.");
+        }
+        await linkOrCopy(getStoredFilePath(context.user.id, file.id), targetFile);
+      }
       await runArchiveWorker({ type: "create", sourcePath: stageDirectory, outputPath });
       await stat(outputPath);
       workDirectory = base;
       return downloadResponse(outputPath, outputName, format);
     }
 
-    for (const folderPath of directories) archive.append("", { name: folderPath, type: "directory" });
-    for (const file of files) {
+    for (const folderPath of safeDirectories) archive.append("", { name: `${folderPath}/`, type: "directory" });
+    for (const file of safeFiles) {
       archive.append(createReadStream(getStoredFilePath(context.user.id, file.id)), { name: file.path });
     }
     archive.on("warning", (error) => { if (error.code !== "ENOENT") archive.destroy(error); });

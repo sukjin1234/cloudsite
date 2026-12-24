@@ -2,6 +2,15 @@
 	default_sni {$SERVER_PUBLIC_IP}
 }
 
+(security_headers) {
+	header {
+		-Server
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+	}
+}
+
 {$SERVER_PUBLIC_IP} {
 	tls {
 		issuer acme {
@@ -9,9 +18,12 @@
 		}
 	}
 
+	import security_headers
 	reverse_proxy app:3000
 }
 
 whdo.kro.kr {
+	import security_headers
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	reverse_proxy app:3000
 }

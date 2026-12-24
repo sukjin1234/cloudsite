@@ -52,12 +52,15 @@ export async function GET(request: Request, { params }: Params) {
       "Cache-Control": "private, no-store",
       "Content-Disposition": `attachment; filename="${fallbackName || "download"}"; filename*=UTF-8''${encodeFilename(file.name)}`,
       "Content-Length": String(details.size),
+      "Content-Security-Policy": "default-src 'none'; sandbox",
       "Content-Type": file.mime_type || "application/octet-stream",
+      "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff"
     });
     const body = Readable.toWeb(createReadStream(filePath)) as ReadableStream;
     return new Response(body, { headers });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "다운로드를 시작하지 못했습니다.", 500);
+    console.error("[files/download] failed:", error);
+    return jsonError("다운로드를 시작하지 못했습니다.", 500);
   }
 }

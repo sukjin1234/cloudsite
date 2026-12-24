@@ -40,6 +40,15 @@ export async function POST(request: Request, { params }: Params) {
         [destinationId, context.user.id]
       );
       if (!destination) return jsonError("대상 폴더를 찾을 수 없습니다.", 404);
+      const [cycle] = await query<RowDataPacket & { id: string }>(
+        `WITH RECURSIVE descendants (id) AS (
+          SELECT id FROM cloud_folders WHERE id = ? AND owner_id = ? AND deleted_at IS NULL
+          UNION ALL SELECT child.id FROM cloud_folders child JOIN descendants tree ON child.parent_id = tree.id
+          WHERE child.owner_id = ? AND child.deleted_at IS NULL
+        ) SELECT id FROM descendants WHERE id = ? LIMIT 1`,
+        [id, context.user.id, context.user.id, destinationId]
+      );
+      if (cycle) return jsonError("폴더를 자기 자신의 하위로 복사할 수 없습니다.", 400);
     }
 
     const folders = await query<TreeFolder>(

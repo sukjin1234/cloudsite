@@ -16,6 +16,10 @@ services:
       UPLOAD_DIR: /app/uploads
     volumes:
       - uploads:/app/uploads
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 
   caddy:
     image: caddy:2.11.7-alpine
@@ -44,6 +48,8 @@ services:
       - mysql_data:/var/lib/mysql
       - ./mysql/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
       - ./mysql/docker-app-privileges.sql:/docker-entrypoint-initdb.d/002-app-privileges.sql:ro
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
       interval: 5s

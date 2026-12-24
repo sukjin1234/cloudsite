@@ -5,13 +5,22 @@ export type ArchiveEntry = { name: string; path: string; size: number; type: "fi
 export type ListedEntry = { path: string; sourcePath: string; size: number; folder: boolean };
 type ArchiveWorkerResult = { ok: true; output: string } | { ok: false; error: string };
 
+export const MAX_ARCHIVE_ENTRIES = 20_000;
+export const MAX_ARCHIVE_EXTRACT_BYTES = 25 * 1024 * 1024;
+const ARCHIVE_WORKER_TIMEOUT_MS = 30_000;
+
 export function runArchiveWorker(workerData: { type: "list"; archivePath: string } | { type: "extract"; archivePath: string; outputPath: string; entryPath: string } | { type: "create"; sourcePath: string; outputPath: string }, signal?: AbortSignal) {
   return new Promise<string>((resolve, reject) => {
     const worker = new Worker(path.join(process.cwd(), "lib", "archive-worker.cjs"), { workerData });
     let settled = false;
+    const timeout = setTimeout(() => {
+      void worker.terminate();
+      finish(() => reject(new Error("압축 파일 처리 시간이 초과되었습니다.")));
+    }, ARCHIVE_WORKER_TIMEOUT_MS);
     const finish = (callback: () => void) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timeout);
       signal?.removeEventListener("abort", abort);
       callback();
     };
@@ -47,11 +56,12 @@ export async function listArchiveEntries(filePath: string, signal?: AbortSignal)
   let inEntries = false;
   let values = new Map<string, string>();
   const addEntry = () => {
+    if (result.length >= MAX_ARCHIVE_ENTRIES) return;
     const rawPath = values.get("Path");
     if (!rawPath) return;
-    const path = normalizeArchivePath(rawPath);
-    if (!path) return;
-    result.push({ path, sourcePath: rawPath, folder: values.get("Folder") === "+" || rawPath.endsWith("/") || rawPath.endsWith("\\"), size: Number(values.get("Size") ?? 0) || 0 });
+    const normalized = normalizeArchivePath(rawPath);
+    if (!normalized) return;
+    result.push({ path: normalized, sourcePath: rawPath, folder: values.get("Folder") === "+" || rawPath.endsWith("/") || rawPath.endsWith("\\"), size: Number(values.get("Size") ?? 0) || 0 });
   };
   for (const line of stdout.split(/\r?\n/)) {
     if (line.trim() === "----------") {

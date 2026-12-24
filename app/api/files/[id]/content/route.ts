@@ -14,6 +14,7 @@ import {
 import { execute, query } from "@/lib/db";
 import { getStoredFilePath } from "@/lib/file-storage";
 import {
+  getFileExtension,
   isBinaryEditableFile,
   isServerEditableFile,
   isUuid,
@@ -33,6 +34,23 @@ function encodeFilename(name: string) {
   return encodeURIComponent(name).replace(/['()*]/g, (character) =>
     `%${character.charCodeAt(0).toString(16).toUpperCase()}`
   );
+}
+
+const ACTIVE_INLINE_EXTENSIONS = new Set(["html", "htm", "xhtml", "shtml", "mhtml", "js", "mjs", "cjs"]);
+
+function getSafeInlineContentType(mimeType: string | null | undefined, fileName: string) {
+  const raw = (mimeType || "application/octet-stream").trim();
+  const normalized = raw.toLowerCase();
+  const extension = getFileExtension(fileName);
+  if (
+    ACTIVE_INLINE_EXTENSIONS.has(extension) ||
+    normalized.startsWith("text/html") ||
+    normalized.startsWith("application/xhtml") ||
+    normalized.includes("javascript")
+  ) {
+    return "text/plain; charset=utf-8";
+  }
+  return raw;
 }
 
 export async function PUT(request: Request, { params }: Params) {
@@ -110,7 +128,8 @@ export async function PUT(request: Request, { params }: Params) {
     );
     return NextResponse.json({ file: updatedFile });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "파일을 저장하지 못했습니다.", 500);
+    console.error("[files/content/put] failed:", error);
+    return jsonError("파일을 저장하지 못했습니다.", 500);
   }
 }
 
@@ -172,13 +191,15 @@ export async function GET(request: Request, { params }: Params) {
       "Content-Disposition": `inline; filename*=UTF-8''${encodeFilename(file.name)}`,
       "Content-Length": String(end - start + 1),
       "Content-Security-Policy": "default-src 'none'; sandbox",
-      "Content-Type": file.mime_type || "application/octet-stream",
+      "Content-Type": getSafeInlineContentType(file.mime_type, file.name),
+      "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff"
     });
     if (status === 206) headers.set("Content-Range", `bytes ${start}-${end}/${details.size}`);
     const body = Readable.toWeb(createReadStream(filePath, status === 206 ? { start, end } : undefined)) as ReadableStream;
     return new Response(body, { headers, status });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "파일을 불러오지 못했습니다.", 500);
+    console.error("[files/content/get] failed:", error);
+    return jsonError("파일을 불러오지 못했습니다.", 500);
   }
 }

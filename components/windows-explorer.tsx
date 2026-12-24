@@ -1625,9 +1625,14 @@ function EditableText({ value, onChange }: { value: string; onChange: (value: st
   </div>;
 }
 
+const MAX_HIGHLIGHT_CHARS = 512 * 1024;
+
 function PreviewContent({ onOpenEditor, preview }: { onOpenEditor?: () => void; preview: Preview }) {
   const [activeSheet, setActiveSheet] = useState(0);
-  const codeLines = useMemo(() => preview.status === "ready" && preview.kind === "text" && !preview.file.name.toLowerCase().endsWith(".csv")
+  const plainTextLines = useMemo(() => preview.status === "ready" && preview.kind === "text" && !preview.file.name.toLowerCase().endsWith(".csv") && (preview.text?.length ?? 0) > MAX_HIGHLIGHT_CHARS
+    ? (preview.text ?? "").split(/\r?\n/)
+    : null, [preview]);
+  const codeLines = useMemo(() => preview.status === "ready" && preview.kind === "text" && !preview.file.name.toLowerCase().endsWith(".csv") && (preview.text?.length ?? 0) <= MAX_HIGHLIGHT_CHARS
     ? hljs.highlightAuto(preview.text ?? "").value.split(/\r?\n/)
     : [], [preview]);
   useEffect(() => { setActiveSheet(0); }, [preview.status === "ready" ? preview.file.id : ""]);
@@ -1644,6 +1649,9 @@ function PreviewContent({ onOpenEditor, preview }: { onOpenEditor?: () => void; 
     if (preview.file.name.toLowerCase().endsWith(".csv")) {
       const rows = (preview.text ?? "").split(/\r?\n/).slice(0, 80).map((row) => row.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).slice(0, 12));
       return <div className="win-preview-table-scroll"><table className="win-preview-table"><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell.replace(/^"|"$/g, "")}</td>)}</tr>)}</tbody></table></div>;
+    }
+    if (plainTextLines) {
+      return <pre className="win-preview-code"><code>{plainTextLines.map((line, index) => <span key={index}><i>{index + 1}</i><b>{line || " "}</b></span>)}</code></pre>;
     }
     return <pre className="win-preview-code"><code>{codeLines.map((line, index) => <span key={index}><i>{index + 1}</i><b dangerouslySetInnerHTML={{ __html: line || " " }} /></span>)}</code></pre>;
   }

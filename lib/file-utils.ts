@@ -132,6 +132,10 @@ export function validateDisplayName(
     throw new Error(`${options.label} cannot contain slashes`);
   }
 
+  if (name === "." || name === "..") {
+    throw new Error(`${options.label} is invalid`);
+  }
+
   return name;
 }
 
@@ -160,7 +164,11 @@ export function sanitizeStorageName(fileName: string): string {
     .replace(/[\u0001-\u001f\u007f]/g, "")
     .trim();
 
-  return sanitized.slice(0, 180) || fallback;
+  const trimmed = sanitized.slice(0, 180);
+  if (!trimmed || trimmed === "." || trimmed === "..") {
+    return fallback;
+  }
+  return trimmed;
 }
 
 export function uniqueDisplayName(name: string, existingNames: string[], maxLength: number) {

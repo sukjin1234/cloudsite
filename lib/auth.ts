@@ -128,7 +128,60 @@ export function getSessionCookieOptions() {
   };
 }
 
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function getExpectedHost(request: Request): string | null {
+  const raw =
+    request.headers.get("x-forwarded-host") ||
+    request.headers.get("host");
+  if (!raw) return null;
+  return raw.split(",")[0]?.trim().toLowerCase() || null;
+}
+
+export function verifySameOrigin(request: Request): NextResponse | null {
+  if (!MUTATING_METHODS.has(request.method.toUpperCase())) {
+    return null;
+  }
+
+  const fetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+    return NextResponse.json({ error: "허용되지 않은 교차 출처 요청입니다." }, { status: 403 });
+  }
+
+  const expectedHost = getExpectedHost(request);
+  const origin = request.headers.get("origin");
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      if (!expectedHost || originHost !== expectedHost) {
+        return NextResponse.json({ error: "허용되지 않은 교차 출처 요청입니다." }, { status: 403 });
+      }
+    } catch {
+      return NextResponse.json({ error: "요청 출처가 올바르지 않습니다." }, { status: 403 });
+    }
+    return null;
+  }
+
+  const referer = request.headers.get("referer");
+  if (referer && expectedHost) {
+    try {
+      if (new URL(referer).host.toLowerCase() !== expectedHost) {
+        return NextResponse.json({ error: "허용되지 않은 교차 출처 요청입니다." }, { status: 403 });
+      }
+    } catch {
+      return NextResponse.json({ error: "요청 출처가 올바르지 않습니다." }, { status: 403 });
+    }
+  }
+
+  return null;
+}
+
 export function requireUser(request: Request): AuthenticatedContext | AuthError {
+  const originError = verifySameOrigin(request);
+  if (originError) {
+    return { errorResponse: originError };
+  }
+
   const cookieHeader = request.headers.get("cookie") ?? "";
   const entry = cookieHeader
     .split(";")
