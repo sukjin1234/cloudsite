@@ -14,6 +14,9 @@ services:
       MYSQL_DATABASE: personal_cloud
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
       UPLOAD_DIR: /app/uploads
+      MYSQL_SERVER_PUBLIC_KEY_FILE: /run/secrets/mysql_server_public_key
+    secrets:
+      - mysql_server_public_key
     volumes:
       - uploads:/app/uploads
     security_opt:
@@ -57,6 +60,12 @@ services:
       timeout: 5s
       retries: 20
       start_period: 20s
+
+secrets:
+  # MySQL's RSA public key, copied from the db volume (see README). Pinned so the app never
+  # fetches it over the network.
+  mysql_server_public_key:
+    file: ./mysql/server_public_key.pem
 
 volumes:
   mysql_data: {}

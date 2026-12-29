@@ -5,6 +5,7 @@ dist/
 coverage/
 /uploads/
 .env
+/mysql/server_public_key.pem
 .env*.local
 *.log
 *.tsbuildinfo

@@ -41,9 +41,13 @@ openssl rand -hex 48
 OCI 보안 규칙과 서버 방화벽에서 TCP 80 및 443을 허용한 뒤 설정을 확인하고 실행합니다.
 
 ```bash
+docker compose up -d --wait db
+docker compose exec -T db cat /var/lib/mysql/public_key.pem > mysql/server_public_key.pem
 docker compose config
 docker compose up -d --build
 ```
+
+두 번째 명령은 MySQL의 RSA 공개키를 `mysql/server_public_key.pem`에 저장합니다. 앱은 이 고정된 키로만 DB 비밀번호를 암호화하며, 네트워크로 공개키를 받아오지 않습니다(`caching_sha2_password` 중간자 공격 방지). `mysql_data` 볼륨을 새로 만들면 키도 바뀌므로 이 명령을 다시 실행하고 `docker compose up -d --force-recreate app`으로 반영하세요.
 
 브라우저에서 `https://공인_IP`로 접속합니다. Caddy 상태는 `docker compose ps`, 발급 및 갱신 로그는 `docker compose logs -f caddy`로 확인합니다. 앱은 Caddy 뒤에서만 연결되고, 3001 및 3306 포트를 외부에 열지 마세요. 공인 IP용 인증서는 짧은 기간으로 발급되며 Caddy가 자동 갱신하므로 `caddy_data` 볼륨을 유지해야 합니다.
 

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import mysql, {
   type ExecuteValues,
   type PoolConnection,
@@ -6,6 +7,21 @@ import mysql, {
 } from "mysql2/promise";
 
 let pool: mysql.Pool | null = null;
+
+// caching_sha2_password needs the server's RSA public key for full authentication on a non-TLS
+// connection. Pin a trusted copy instead of fetching it over the wire (allowPublicKeyRetrieval),
+// which would let anyone on the network path substitute their own key and recover the password.
+function readServerPublicKey() {
+  const keyFile = process.env.MYSQL_SERVER_PUBLIC_KEY_FILE?.trim();
+  if (!keyFile) {
+    return undefined;
+  }
+  const key = readFileSync(keyFile, "utf8").trim();
+  if (!/^-----BEGIN (RSA )?PUBLIC KEY-----[\s\S]+-----END (RSA )?PUBLIC KEY-----$/.test(key)) {
+    throw new Error("MYSQL_SERVER_PUBLIC_KEY_FILE에 올바른 PEM 공개키가 없습니다.");
+  }
+  return key;
+}
 
 function getPool() {
   if (pool) {
@@ -26,6 +42,7 @@ function getPool() {
     host,
     password: process.env.MYSQL_PASSWORD ?? "",
     port: Number(process.env.MYSQL_PORT ?? 3306),
+    serverPublicKey: readServerPublicKey(),
     supportBigNumbers: true,
     user,
     waitForConnections: true
