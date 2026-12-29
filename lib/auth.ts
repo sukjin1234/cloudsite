@@ -295,6 +295,15 @@ export function verifySameOrigin(request: Request): NextResponse | null {
   const expectedHost = getExpectedHost(request);
   const origin = request.headers.get("origin");
   if (origin) {
+    if (origin === "null") {
+      // Browsers serialize Origin as "null" for some same-origin requests (e.g. a page under a
+      // no-referrer policy) and for opaque origins such as sandboxed iframes. Accept it only when
+      // the browser attests the request is same-origin; opaque origins report "cross-site".
+      if (fetchSite !== "same-origin") {
+        return NextResponse.json({ error: "허용되지 않은 교차 출처 요청입니다." }, { status: 403 });
+      }
+      return null;
+    }
     try {
       const originHost = normalizeHost(new URL(origin).host);
       if (!expectedHost || originHost !== expectedHost) {

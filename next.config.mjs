@@ -38,7 +38,9 @@ const nextConfig = {
           { key: "Content-Security-Policy", value: appCsp },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
-          { key: "Referrer-Policy", value: "no-referrer" },
+          // same-origin (not no-referrer): no-referrer makes browsers send "Origin: null" on
+          // same-origin POSTs, which breaks the CSRF origin check. Cross-origin still gets nothing.
+          { key: "Referrer-Policy", value: "same-origin" },
           {
             key: "Permissions-Policy",
             value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()"

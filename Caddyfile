@@ -6,7 +6,8 @@
 	header {
 		-Server
 		X-Content-Type-Options "nosniff"
-		Referrer-Policy "no-referrer"
+		# "?" = default only; keep the app's per-route policy (same-origin for pages, no-referrer for file content)
+		?Referrer-Policy "same-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 	}
 	request_body {
