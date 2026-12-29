@@ -219,7 +219,7 @@
 .win-inline-sizer::after { border: 1px solid transparent; box-sizing: border-box; content: attr(data-value); font: inherit; grid-area: 1 / 1; height: 0; overflow: hidden; padding: 0 3px; visibility: hidden; white-space: pre; }
 .win-inline-sizer > .win-inline-input { grid-area: 1 / 1; max-width: 100%; min-width: 0 !important; width: 100% !important; }
 /* Windows Explorer rename box: square, 1px border, no glow or entrance animation, solid blue selection. */
-.win-inline-input { appearance: none; background: var(--win-inline-bg) !important; border: 1px solid var(--win-inline-border) !important; border-radius: 0 !important; box-shadow: none !important; box-sizing: border-box; color: var(--win-inline-text) !important; caret-color: var(--win-inline-text); flex: 0 1 auto; font: inherit; height: 22px !important; line-height: 20px; max-width: 100%; min-width: 0 !important; outline: none !important; padding: 0 3px !important; width: auto !important; }
+.win-inline-input { appearance: none; min-height: 0 !important; transition: none !important; background: var(--win-inline-bg) !important; border: 1px solid var(--win-inline-border) !important; border-radius: 0 !important; box-shadow: none !important; box-sizing: border-box; color: var(--win-inline-text) !important; caret-color: var(--win-inline-text); flex: 0 1 auto; font: inherit; height: 22px !important; line-height: 20px; max-width: 100%; min-width: 0 !important; outline: none !important; padding: 0 3px !important; width: auto !important; }
 .win-shell input.win-inline-input:focus-visible { outline: none !important; }
 .win-inline-input:focus { border-color: var(--win-inline-border) !important; box-shadow: none !important; }
 .win-inline-input::selection { background: var(--win-inline-selection); color: var(--win-inline-selection-text); }
@@ -317,6 +317,8 @@
 @keyframes win-spin { to { transform: rotate(360deg); } }
 @keyframes win-pin-in { from { opacity: 0; transform: translateX(-5px); } to { opacity: 1; transform: translateX(0); } }
 .win-is-resizing, .win-is-resizing * { cursor: col-resize !important; user-select: none !important; }
+/* While resizing, embedded documents (PDF iframe, video) must not swallow the pointer. */
+.win-is-resizing iframe, .win-is-resizing embed, .win-is-resizing object, .win-is-resizing video { pointer-events: none !important; }
 
 .win-login-page { align-items: center; background: #1c1c1c; color: #f3f3f3; display: flex; justify-content: center; min-height: 100dvh; padding: 20px; }
 .win-login-card { background: #252525; border: 1px solid #3b3b3b; border-radius: 10px; display: grid; gap: 14px; max-width: 360px; padding: 30px; width: 100%; }

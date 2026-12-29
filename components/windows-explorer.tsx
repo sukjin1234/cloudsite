@@ -336,8 +336,8 @@ export function WindowsExplorer() {
       }
     };
     const up = () => { resizeState.current = null; document.body.classList.remove("win-is-resizing"); };
-    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
-    return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); document.body.classList.remove("win-is-resizing"); };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
+    return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); document.body.classList.remove("win-is-resizing"); };
   }, []);
 
   useEffect(() => {
@@ -1452,7 +1452,7 @@ export function WindowsExplorer() {
   </form>{authMessage ? <div className="win-toast win-login-toast" role="alert"><span>{authMessage}</span><button aria-label="알림 닫기" onClick={() => setAuthMessage("")} type="button"><X /></button></div> : null}</main>;
 
   const resizeColumn = (target: "modified" | "type" | "size", event: PointerEvent<HTMLButtonElement>) => {
-    event.preventDefault(); resizeState.current = { target, x: event.clientX, width: columnWidth[target] };
+    event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); resizeState.current = { target, x: event.clientX, width: columnWidth[target] };
     document.body.classList.add("win-is-resizing");
   };
   const selectedLabel = archiveView ? archiveSelected ? "1개 항목 선택함" + (archiveSelected.size ? "  " + formatFileSize(archiveSelected.size) : "") : archiveView.entries.length + "개 항목" : selected.length ? selected.length + "개 항목 선택함" + (selectedBytes ? "  " + formatFileSize(selectedBytes) : "") : totalItems + "개 항목";
@@ -1619,7 +1619,7 @@ export function WindowsExplorer() {
     </section>
 
     <aside className="win-preview-panel">
-      <button aria-label="미리보기 패널 너비 조절" className="win-preview-resizer" onPointerDown={(event) => { event.preventDefault(); resizeState.current = { target: "preview", x: event.clientX, width: previewWidth }; document.body.classList.add("win-is-resizing"); }} type="button" />
+      <button aria-label="미리보기 패널 너비 조절" className="win-preview-resizer" onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); resizeState.current = { target: "preview", x: event.clientX, width: previewWidth }; document.body.classList.add("win-is-resizing"); }} type="button" />
       {selectedTxtFile ? <div className="win-text-edit-toolbar">
         <span>{editingSelectedFile && textEdit?.draft !== textEdit?.original ? "수정됨" : isTrash ? "휴지통 파일은 읽기 전용입니다." : Number(selectedFile?.size_bytes) >= PREVIEW_LIMIT ? "20 MB 이상 파일은 읽기 전용입니다." : ""}</span>
         {editingSelectedFile ? <><button onClick={() => void saveTextEdit()} type="button">저장</button><button onClick={cancelTextEdit} type="button">취소</button></> : <button disabled={!canEditSelectedFile} onClick={beginTextEdit} type="button">편집</button>}
