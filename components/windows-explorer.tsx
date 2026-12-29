@@ -1,8 +1,9 @@
 "use client";
 
-import { type ChangeEvent, type DragEvent, type FormEvent, type PointerEvent, type InputHTMLAttributes, type CSSProperties, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, type DragEvent, type FormEvent, type PointerEvent, type InputHTMLAttributes, type CSSProperties, type ReactNode, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Archive, Check, ChevronDown, ChevronRight, Clipboard, Copy, Download, File, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, FolderPlus, Grid2X2, HardDrive, LoaderCircle, List, LogOut, Maximize2, Menu, Moon, Pencil, Pin, PinOff, Plus, RefreshCw, Save, Search, Scissors, Sun, Trash2, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Archive, Check, ChevronDown, ChevronRight, Clipboard, Copy, Download, Eye, FileAudio, FileText, FolderPlus, Grid2X2, HardDrive, LoaderCircle, List, LogOut, Maximize2, Menu, Moon, Pencil, Pin, PinOff, Plus, RefreshCw, Save, Search, Scissors, Sun, Trash2, Upload, X } from "lucide-react";
 import hljs from "highlight.js/lib/common";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -12,6 +13,12 @@ import { parseXlsxPreview, type SpreadsheetPreview } from "@/lib/xlsx-preview";
 import type { CloudFile, Folder as CloudFolder, PreviewKind } from "@/lib/types";
 import { DocumentEditorModal } from "@/components/document-editor-modal";
 import "./windows-explorer.css";
+
+// The office engine is large: load it only when an Office file is previewed.
+const OfficePreview = dynamic(() => import("@/components/office-preview").then((mod) => mod.OfficePreview), {
+  loading: () => <div className="win-preview-placeholder"><LoaderCircle className="win-spin" /><span>미리보기를 불러오는 중입니다.</span></div>,
+  ssr: false
+});
 
 type User = { id: string; username: string };
 type Crumb = { id: string | null; name: string };
@@ -115,10 +122,46 @@ function TrashIcon({ filled }: { filled: boolean }) {
     <path d="M10 11v8M14 11v8" stroke="var(--win-bg)" strokeLinecap="round" strokeWidth="1.5" />
   </svg>;
 }
-function FileKindIcon({ file }: { file: CloudFile }) {
+// Windows 11 style file-type icons (original artwork): a white page with a folded corner and a
+// coloured type badge, a zipped folder for archives, a picture for images.
+type FileIconType = "archive" | "audio" | "code" | "document" | "hwp" | "image" | "other" | "pdf" | "presentation" | "spreadsheet" | "text" | "video";
+const CODE_EXTENSIONS = new Set(["c", "cpp", "cs", "css", "go", "h", "html", "java", "js", "json", "jsx", "kt", "php", "py", "rb", "rs", "sh", "sql", "swift", "ts", "tsx", "xml", "yaml", "yml"]);
+function fileIconType(file: CloudFile): FileIconType {
+  const extension = file.name.toLowerCase().split(".").pop() ?? "";
+  if (["ppt", "pptx", "pptm", "pps", "ppsx", "ppsm", "pot", "potx", "potm", "odp", "key"].includes(extension)) return "presentation";
+  if (["doc", "docx", "docm", "dot", "dotx", "dotm", "odt", "rtf", "pages"].includes(extension)) return "document";
+  if (["xls", "xlsx", "xlsm", "xltx", "xltm", "ods", "csv", "tsv", "numbers"].includes(extension)) return "spreadsheet";
+  if (CODE_EXTENSIONS.has(extension)) return "code";
   const kind = getPreviewKind(file.mime_type, file.name);
-  const Icon = kind === "archive" ? Archive : kind === "image" ? FileImage : kind === "audio" ? FileAudio : kind === "video" ? FileVideo : kind === "spreadsheet" ? FileSpreadsheet : ["document", "hwp", "text", "pdf", "office"].includes(kind) ? FileText : File;
-  return <Icon aria-hidden="true" />;
+  if (kind === "office") return "document";
+  if (kind === "unsupported") return "other";
+  return kind;
+}
+const FILE_BADGE: Partial<Record<FileIconType, { color: string; glyph: ReactNode }>> = {
+  audio: { color: "#c239b3", glyph: <path d="M14 27v8.2a2.6 2.6 0 1 1-1.6-2.4V28.6l6-1.6v6.4a2.6 2.6 0 1 1-1.6-2.4v-5.2Z" fill="#fff" transform="translate(-1 1)" /> },
+  code: { color: "#5c6b7a", glyph: <path d="m11.5 30-3 3.5 3 3.5M18.5 30l3 3.5-3 3.5M16.2 29l-2.4 9" fill="none" stroke="#fff" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6" /> },
+  document: { color: "#2b6cd6", glyph: <path d="M9.5 29.5h11M9.5 33.5h11M9.5 37.5h7" stroke="#fff" strokeLinecap="round" strokeWidth="1.8" /> },
+  hwp: { color: "#1d9bd1", glyph: <path d="M10 29v9M10 33.5h6M16 29v9M20 31.5v6.5" stroke="#fff" strokeLinecap="round" strokeWidth="1.8" /> },
+  pdf: { color: "#d9342b", glyph: <text fill="#fff" fontFamily="Segoe UI, Arial, sans-serif" fontSize="7.5" fontWeight="700" textAnchor="middle" x="15" y="36.4">PDF</text> },
+  presentation: { color: "#d35230", glyph: <><circle cx="13.6" cy="33.6" fill="none" r="4.6" stroke="#fff" strokeWidth="1.8" /><path d="M13.6 29v4.6h4.6" fill="none" stroke="#fff" strokeWidth="1.8" /><path d="M19.5 29.5h2M19.5 37.5h2" stroke="#fff" strokeLinecap="round" strokeWidth="1.6" /></> },
+  spreadsheet: { color: "#1f8a4c", glyph: <path d="M8.5 29h13v9h-13ZM8.5 32h13M8.5 35h13M13 29v9M17.3 29v9" fill="none" stroke="#fff" strokeWidth="1.3" /> },
+  video: { color: "#6b5bd6", glyph: <path d="M12.5 29.6v8l6.6-4Z" fill="#fff" /> }
+};
+function FileKindIcon({ file }: { file: CloudFile }) {
+  const type = fileIconType(file);
+  if (type === "archive") return <svg aria-hidden="true" className="win-type-icon" viewBox="0 0 48 48">
+    <path d="M3 12.2A4.2 4.2 0 0 1 7.2 8h11.1l4.1 4.2h18.4a4.2 4.2 0 0 1 4.2 4.2v20.4a4.2 4.2 0 0 1-4.2 4.2H7.2A4.2 4.2 0 0 1 3 36.8V12.2Z" fill="#E9A827" />
+    <path d="M4 17.2A4.2 4.2 0 0 1 8.2 13h31.6a4.2 4.2 0 0 1 4.1 5.1l-3.8 18.4a4.2 4.2 0 0 1-4.1 3.3H8.3a4.2 4.2 0 0 1-4.2-4.2V17.2Z" fill="#FFD66B" />
+    <path d="M26 13v27" stroke="#8a6d1f" strokeDasharray="2 2" strokeWidth="3" />
+    <rect fill="#6b6b6b" height="6" rx="1" width="6" x="23" y="20" />
+  </svg>;
+  return <svg aria-hidden="true" className="win-type-icon" viewBox="0 0 48 48">
+    <path d="M11 3.5h19.5L40.5 13.5V42a2.5 2.5 0 0 1-2.5 2.5H11A2.5 2.5 0 0 1 8.5 42V6A2.5 2.5 0 0 1 11 3.5Z" fill="#fff" stroke="#b9b9b9" />
+    <path d="M30.5 3.5v7.5a2.5 2.5 0 0 0 2.5 2.5h7.5" fill="#ececec" stroke="#b9b9b9" strokeLinejoin="round" />
+    {type === "image" ? <><rect fill="#d9ecff" height="17" rx="1.5" width="22" x="13.5" y="19" /><circle cx="29.5" cy="23.5" fill="#ffc83d" r="2.4" /><path d="m13.5 34 6.5-7.5 5 5.5 3.2-3.2 7.3 7.2v-.5V34.5a1.5 1.5 0 0 1-1.5 1.5h-19a1.5 1.5 0 0 1-1.5-1.5Z" fill="#3a9a5b" /></> : null}
+    {type === "text" ? <path d="M14 18h20M14 23h20M14 28h20M14 33h13" stroke="#8a8a8a" strokeLinecap="round" strokeWidth="1.8" /> : null}
+    {FILE_BADGE[type] ? <><path d="M14 18h20M14 23h20" stroke="#c9c9c9" strokeLinecap="round" strokeWidth="1.8" /><rect fill={FILE_BADGE[type]!.color} height="15" rx="2.5" width="21" x="4.5" y="26" />{FILE_BADGE[type]!.glyph}</> : null}
+  </svg>;
 }
 
 export function WindowsExplorer() {
@@ -170,6 +213,7 @@ export function WindowsExplorer() {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; item?: NodeRef; pinned?: CloudFolder; surface?: "sidebar" } | null>(null);
   const [contextNewMenu, setContextNewMenu] = useState(false);
   const [textFullscreen, setTextFullscreen] = useState(false);
+  const [textFullscreenView, setTextFullscreenView] = useState(false);
   // Touch screens (WCAG 2.5.8 / Apple HIG / web.dev tap targets): larger rows and controls.
   const [coarsePointer, setCoarsePointer] = useState(false);
   const lastPointerType = useRef("mouse");
@@ -607,6 +651,7 @@ export function WindowsExplorer() {
   function closeMobilePreview() { guardUnsavedEdit(() => { setSelected([]); setArchiveSelected(null); setPreview({ status: "idle" }); }); }
   function openTextFullscreen() {
     if (!editingSelectedFileNow()) beginTextEdit();
+    setTextFullscreenView(false); // opens in edit mode
     setTextFullscreen(true);
   }
   function editingSelectedFileNow() { return Boolean(textEdit && selectedFile && textEdit.fileId === selectedFile.id); }
@@ -1577,7 +1622,7 @@ export function WindowsExplorer() {
           <div className="win-breadcrumbs">
             {addressCrumbs.map((crumb, index) => <span className="win-crumb" key={(crumb.id ?? "root") + "-" + index}>
               {index ? <button aria-label={(addressCrumbs[index - 1]?.name ?? "폴더") + " 하위 폴더"} className="win-crumb-separator-button" onClick={() => { if (!archiveView && !isTrash) void showChildFolders(index - 1); }} type="button"><ChevronRight aria-hidden="true" className="win-crumb-separator" /></button> : null}
-              <button onClick={() => chooseAddressCrumb(index)} onDragOver={(event) => !isTrash && !archiveView && dropOver(event, crumb.id)} onDrop={(event) => !isTrash && !archiveView && void dropOnFolder(event, crumb.id)} type="button">{crumb.name}</button>
+              <button className="win-crumb-name" onClick={() => chooseAddressCrumb(index)} onDragOver={(event) => !isTrash && !archiveView && dropOver(event, crumb.id)} onDrop={(event) => !isTrash && !archiveView && void dropOnFolder(event, crumb.id)} type="button">{crumb.name}</button>
               {!isTrash && !archiveView ? <button aria-label={crumb.name + " 하위 폴더"} className="win-crumb-menu-button" onClick={() => void showChildFolders(index)} type="button"><ChevronDown /></button> : null}
               {!isTrash && !archiveView && crumbMenu === index ? <div className="win-crumb-menu">{crumbChildren.length ? crumbChildren.map((folder) => <button key={folder.id} onClick={() => { setCrumbMenu(null); void navigate(folder); }} type="button"><ExplorerFolderIcon />{folder.name}</button>) : <span>하위 폴더가 없습니다.</span>}</div> : null}
             </span>)}
@@ -1701,11 +1746,11 @@ export function WindowsExplorer() {
       </div> : null}
       <div className="win-preview-top" onPointerDown={(event) => { if (event.ctrlKey) { event.preventDefault(); previewDragY.current = event.clientY; event.currentTarget.setPointerCapture(event.pointerId); } }} onPointerMove={(event) => { if (previewDragY.current !== null) { const delta = previewDragY.current - event.clientY; previewDragY.current = event.clientY; setPreviewZoom((value) => Math.max(0.5, Math.min(3, value + delta * 0.01))); } }} onPointerUp={() => { previewDragY.current = null; }}>
         <div className="win-preview-zoom" style={{ zoom: previewZoom }}>
-        {archiveView ? archiveSelected?.type === "file" ? <PreviewContent preview={preview} /> : archiveSelected ? <div className="win-folder-summary"><ExplorerFolderIcon className="is-large" /><strong>{archiveSelected.name}</strong><span>{archiveSelected.type === "folder" ? "폴더" : formatFileSize(archiveSelected.size)}</span></div> : <div className="win-folder-summary"><Archive className="win-archive-summary-icon" /><strong>{archiveView.file.name}</strong><span>{archiveView.entries.length}개 항목</span></div>
+        {archiveView ? archiveSelected?.type === "file" ? <PreviewContent preview={preview} theme={theme} /> : archiveSelected ? <div className="win-folder-summary"><ExplorerFolderIcon className="is-large" /><strong>{archiveSelected.name}</strong><span>{archiveSelected.type === "folder" ? "폴더" : formatFileSize(archiveSelected.size)}</span></div> : <div className="win-folder-summary"><Archive className="win-archive-summary-icon" /><strong>{archiveView.file.name}</strong><span>{archiveView.entries.length}개 항목</span></div>
           : selected.length > 1 ? <div className="win-selection-summary"><div className="win-summary-icon"><FileText /></div><strong>{selected.length}개 항목 선택됨</strong><span>{formatFileSize(selectedBytes)}</span></div>
           : selectedFolder ? <div className="win-folder-summary"><ExplorerFolderIcon className="is-large" /><strong>{selectedFolder.name}</strong><span>{folderChildCount ?? 0}개 항목</span></div>
             : selectedFile && getPreviewKind(selectedFile.mime_type, selectedFile.name) === "archive" ? <div className="win-preview-placeholder"><Archive /></div>
-              : selectedFile ? editingSelectedFile && textEdit ? <EditableText value={textEdit.draft} onChange={(draft) => setTextEdit((old) => old ? { ...old, draft } : old)} /> : <PreviewContent onOpenEditor={canOpenWebEditor ? () => openDocumentEditor(selectedFile) : undefined} preview={preview} />
+              : selectedFile ? editingSelectedFile && textEdit ? <EditableText value={textEdit.draft} onChange={(draft) => setTextEdit((old) => old ? { ...old, draft } : old)} /> : <PreviewContent onOpenEditor={canOpenWebEditor ? () => openDocumentEditor(selectedFile) : undefined} preview={preview} theme={theme} />
               : <div className="win-folder-summary"><ExplorerFolderIcon className="is-large" /><strong>{current.name}</strong><span>{totalItems}개 항목</span></div>}
         </div>
       </div>
@@ -1778,12 +1823,18 @@ export function WindowsExplorer() {
         {textEdit.draft !== textEdit.original ? <span className="doc-editor-pill is-dirty">수정됨</span> : null}
       </div>
       <div className="doc-editor-actions">
+        <div aria-label="화면 모드" className="win-mode-toggle" role="group">
+          <button aria-pressed={!textFullscreenView} className={!textFullscreenView ? "is-active" : ""} onClick={() => setTextFullscreenView(false)} title="편집" type="button"><Pencil aria-hidden="true" /><span>편집</span></button>
+          <button aria-pressed={textFullscreenView} className={textFullscreenView ? "is-active" : ""} onClick={() => setTextFullscreenView(true)} title={isMarkdownFile(selectedFile.name) ? "보기 (Markdown 적용)" : "보기"} type="button"><Eye aria-hidden="true" /><span>보기</span></button>
+        </div>
         <button aria-label="저장" className="doc-editor-btn is-primary" onClick={() => void saveTextEdit(true)} title="클라우드에 저장 (Ctrl+S)" type="button"><Save /><span>저장</span></button>
         <a aria-label="다운로드" className="doc-editor-btn" href={"/api/files/" + selectedFile.id + "/download"} title="저장된 파일 다운로드"><Download /><span>다운로드</span></a>
         <button aria-label="편집기 닫기" className="doc-editor-btn is-icon" onClick={closeTextFullscreen} title="닫기" type="button"><X /></button>
       </div>
     </header>
-    <div className="doc-editor-body win-text-fullscreen-body"><EditableText onChange={(draft) => setTextEdit((old) => old ? { ...old, draft } : old)} value={textEdit.draft} /></div>
+    <div className="doc-editor-body win-text-fullscreen-body">{textFullscreenView
+      ? <div className="win-text-fullscreen-view">{isMarkdownFile(selectedFile.name) ? <MarkdownPreview text={textEdit.draft} /> : <pre className="win-text-fullscreen-plain">{textEdit.draft}</pre>}</div>
+      : <EditableText onChange={(draft) => setTextEdit((old) => old ? { ...old, draft } : old)} value={textEdit.draft} />}</div>
   </div> : null}
   {documentEditorFile ? <DocumentEditorModal file={documentEditorFile} onClose={closeDocumentEditor} onFileSaved={handleDocumentEditorSaved} theme={theme} /> : null}</>;
 }
@@ -1824,7 +1875,7 @@ function EditableText({ value, onChange }: { value: string; onChange: (value: st
 
 const MAX_HIGHLIGHT_CHARS = 512 * 1024;
 
-function PreviewContent({ onOpenEditor, preview }: { onOpenEditor?: () => void; preview: Preview }) {
+function PreviewContent({ onOpenEditor, preview, theme }: { onOpenEditor?: () => void; preview: Preview; theme: "dark" | "light" }) {
   const [activeSheet, setActiveSheet] = useState(0);
   const plainTextLines = useMemo(() => preview.status === "ready" && preview.kind === "text" && !preview.file.name.toLowerCase().endsWith(".csv") && (preview.text?.length ?? 0) > MAX_HIGHLIGHT_CHARS
     ? (preview.text ?? "").split(/\r?\n/)
@@ -1853,7 +1904,8 @@ function PreviewContent({ onOpenEditor, preview }: { onOpenEditor?: () => void; 
     }
     return <pre className="win-preview-code"><code>{codeLines.map((line, index) => <span key={index}><i>{index + 1}</i><b dangerouslySetInnerHTML={{ __html: line || " " }} /></span>)}</code></pre>;
   }
-  if (preview.kind === "hwp" || preview.kind === "office") {
+  if (preview.kind === "office") return <OfficePreview name={preview.file.name} theme={theme} url={preview.url} />;
+  if (preview.kind === "hwp") {
     return <div className="win-preview-large-notice">
       <FileKindIcon file={preview.file} />
       <strong>{preview.file.name}</strong>

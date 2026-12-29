@@ -236,14 +236,14 @@
 .win-selection-rectangle { background: rgba(48, 128, 208, .22); border: 1px solid rgba(112, 184, 255, .9); pointer-events: none; position: fixed; z-index: 20; }
 .win-items.is-icons { align-content: start; display: grid; gap: 7px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); padding: 16px; }
 .win-items.is-virtualized.is-icons { display: block; padding: 0; }
-.win-items.is-icons .win-tile { align-content: center; border-radius: 5px; display: flex; flex-direction: column; gap: 9px; height: 115px; justify-content: center; padding: 8px; text-align: center; }
+.win-items.is-icons .win-tile { align-content: flex-start; border-radius: 5px; display: flex; flex-direction: column; gap: 0; height: 115px; justify-content: flex-start; padding: 10px 6px 6px; text-align: center; }
 .win-items.is-icons .win-tile .win-cell { justify-content: center; padding: 0; width: 100%; }
-.win-items.is-icons .win-tile .win-cell-name { flex-direction: column; gap: 5px; }
-.win-items.is-icons .win-tile .win-cell-name > .win-folder-icon { flex: 0 0 auto; height: 38px; width: 46px; }
-.win-icon-thumbnail { border-radius: 4px; height: 49px; object-fit: contain; width: 62px; }
-.win-items.is-icons .win-tile .win-file-icon svg { height: 42px; width: 42px; }
+.win-items.is-icons .win-tile .win-cell-name { align-items: center; flex-direction: column; gap: 6px; height: 100%; justify-content: flex-start; }
+.win-items.is-icons .win-tile .win-cell-name > .win-folder-icon, .win-items.is-icons .win-tile .win-cell-name > .win-file-icon, .win-items.is-icons .win-tile .win-cell-name > .win-icon-thumbnail { flex: 0 0 48px; height: 48px; width: 48px; }
+.win-icon-thumbnail { border-radius: 4px; height: 48px; object-fit: contain; width: 48px; }
+.win-items.is-icons .win-tile .win-file-icon svg { height: 48px; width: 48px; }
 .win-items.is-icons .win-tile .win-cell-name > span, .win-items.is-icons .win-tile .win-file-icon svg { max-width: 100%; }
-.win-items.is-icons .win-tile .win-cell-name > span { white-space: normal; }
+.win-items.is-icons .win-tile .win-cell-name > span:not(.win-file-icon) { -webkit-box-orient: vertical; display: -webkit-box; -webkit-line-clamp: 2; flex: 0 0 auto; line-height: 16px; max-height: 32px; overflow: hidden; overflow-wrap: anywhere; white-space: normal; }
 .win-items.is-icons .win-tile .win-cell-modified, .win-items.is-icons .win-tile .win-cell-type, .win-items.is-icons .win-tile .win-cell-size { display: none; }
 
 .win-preview-panel { background: #202020; border-left: 1px solid #383838; display: flex; flex-direction: column; grid-column: 3; grid-row: 3; min-height: 0; min-width: 0; position: relative; }
@@ -553,3 +553,45 @@
 /* Login button: explicit colours instead of the browser default (black text, grey bevel). */
 .win-login-card > button { border: 0; color: #fff; font-weight: 600; }
 .win-login-card > button:disabled { opacity: .6; }
+
+/* Windows 11 style type icons */
+.win-type-icon { display: block; height: 100%; width: 100%; }
+.win-file-icon svg.win-type-icon { height: 20px; width: 20px; }
+.win-sidebar-item > .win-file-icon svg.win-type-icon { height: 17px; width: 17px; }
+
+/* Address bar: earlier folders shrink first, the current one stays readable. */
+.win-crumb { flex: 0 1 auto; min-width: 0; }
+.win-crumb:last-child { flex: 0 1 auto; min-width: 40px; }
+.win-crumb-name { display: block !important; max-width: 220px; min-width: 24px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Office (pptx, …) read-only preview */
+.win-office-preview { align-self: stretch; display: flex; flex: 1 1 auto; height: 100%; min-height: 0; min-width: 0; width: 100%; }
+.win-office-preview > * { flex: 1 1 auto; height: 100%; min-height: 0; min-width: 0; }
+
+/* Full-screen txt/md editor: view / edit toggle */
+.win-mode-toggle { background: var(--de-host-btn, #2b2b2b); border: 1px solid var(--de-host-line, #3a3a3a); border-radius: 7px; display: inline-flex; gap: 2px; padding: 2px; }
+.win-mode-toggle button { align-items: center; background: transparent; border: 0; border-radius: 5px; color: inherit; cursor: pointer; display: inline-flex; font: inherit; font-size: 12px; gap: 5px; height: 26px; padding: 0 10px; white-space: nowrap; }
+.win-mode-toggle button.is-active { background: #1f6fbf; color: #fff; }
+.win-mode-toggle svg { height: 14px; width: 14px; }
+.win-text-fullscreen[data-theme="light"] .win-mode-toggle button.is-active { background: #0f6cbd; }
+.win-text-fullscreen-view { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.win-text-fullscreen-view .win-markdown-preview { margin: 0 auto; max-width: 860px; }
+.win-text-fullscreen-plain { font: 15px/1.7 "Malgun Gothic", "Segoe UI", sans-serif; margin: 0; padding: 18px 20px; white-space: pre-wrap; word-break: break-word; }
+.win-text-fullscreen[data-theme="light"] .win-text-fullscreen-view { background: #fff; color: #1f2328; }
+
+@media (max-width: 760px) {
+  /* Phones: the address shows only the current (deepest) folder. */
+  .win-breadcrumbs .win-crumb:not(:last-child) { display: none; }
+  .win-breadcrumbs .win-crumb:last-child { flex: 1 1 auto; }
+  .win-breadcrumbs .win-crumb:last-child > .win-crumb-separator-button { display: none; }
+  .win-crumb-name { max-width: none; }
+  /* The toolbar scrolls sideways (overflow-x), which would clip its menus: pin them under it. */
+  .win-toolbar .win-dropdown { left: 8px; max-height: calc(100dvh - 170px); max-width: calc(100vw - 16px); min-width: 220px; overflow-y: auto; position: fixed; top: 108px; }
+  .win-mode-toggle button { height: 34px; padding: 0 9px; }
+}
+@media (max-width: 420px) {
+  /* Keep the 편집/보기 labels; the download button becomes a centred icon to make room. */
+  .win-text-fullscreen .doc-editor-btn:not(.is-primary):not(.is-icon) > span { display: none; }
+  .win-text-fullscreen .doc-editor-btn:not(.is-primary):not(.is-icon) { justify-content: center; padding: 0; width: 40px; }
+  .win-mode-toggle button { padding: 0 7px; }
+}

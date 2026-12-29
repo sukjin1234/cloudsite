@@ -353,6 +353,18 @@ export function getPreviewKind(mimeType: string, fileName: string): PreviewKind 
     return "spreadsheet";
   }
 
+  // Before the text check: Office MIME types contain "xml" ("openxmlformats"), so a .pptx
+  // would otherwise be treated as a text file and its binary shown as garbage.
+  if (
+    OFFICE_EXTENSIONS.has(extension) ||
+    mime.includes("officedocument") ||
+    mime.includes("msword") ||
+    mime.includes("ms-excel") ||
+    mime.includes("ms-powerpoint")
+  ) {
+    return "office";
+  }
+
   if (
     mime.startsWith("text/") ||
     mime.includes("json") ||
@@ -368,16 +380,6 @@ export function getPreviewKind(mimeType: string, fileName: string): PreviewKind 
 
   if (mime.startsWith("video/") || VIDEO_EXTENSIONS.has(extension)) {
     return "video";
-  }
-
-  if (
-    OFFICE_EXTENSIONS.has(extension) ||
-    mime.includes("officedocument") ||
-    mime.includes("msword") ||
-    mime.includes("ms-excel") ||
-    mime.includes("ms-powerpoint")
-  ) {
-    return "office";
   }
 
   return "unsupported";
