@@ -3,7 +3,7 @@
 import { type ChangeEvent, type DragEvent, type FormEvent, type PointerEvent, type InputHTMLAttributes, type CSSProperties, type ReactNode, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Archive, Check, ChevronDown, ChevronRight, Clipboard, Copy, Download, Eye, FileAudio, FileText, FolderPlus, Grid2X2, HardDrive, LoaderCircle, List, LogOut, Maximize2, Menu, Moon, Pencil, Pin, PinOff, Plus, RefreshCw, Save, Search, Scissors, Sun, Trash2, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Archive, Check, ChevronDown, ChevronRight, Clipboard, Copy, Download, Eye, FileAudio, FileText, FolderPlus, Grid2X2, HardDrive, LoaderCircle, List, LogOut, Maximize2, Menu, Moon, Pencil, Pin, PinOff, Plus, RefreshCw, Save, Search, Scissors, Share2, Sun, Trash2, Upload, X } from "lucide-react";
 import hljs from "highlight.js/lib/common";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -93,6 +93,38 @@ function decodeText(buffer: ArrayBuffer) {
 }
 function readWebkitFile(entry: WebkitEntry) {
   return new Promise<File>((resolve, reject) => entry.file(resolve, reject));
+}
+const SHARE_CACHE = "cloud-share-target";
+// Files are read into memory before handing them to the OS share sheet; keep that bounded on phones.
+const SHARE_MAX_BYTES = 200 * 1024 * 1024;
+/** Files the service worker stored from a Web Share Target POST; the cache is emptied once read. */
+async function readSharedFiles() {
+  if (!("caches" in window)) return [];
+  const cache = await caches.open(SHARE_CACHE);
+  const files: File[] = [];
+  for (const request of await cache.keys()) {
+    const response = await cache.match(request);
+    if (!response) continue;
+    let name = "shared-file";
+    try { name = decodeURIComponent(response.headers.get("X-File-Name") || name); } catch { /* keep default */ }
+    const blob = await response.blob();
+    files.push(new File([blob], name, { type: blob.type || response.headers.get("Content-Type") || "application/octet-stream" }));
+  }
+  await caches.delete(SHARE_CACHE);
+  return files;
+}
+function clipboardStamp() {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) + "_" + pad(now.getHours()) + pad(now.getMinutes()) + pad(now.getSeconds());
+}
+const IMAGE_EXTENSION: Record<string, string> = { "image/gif": "gif", "image/jpeg": "jpg", "image/png": "png", "image/svg+xml": "svg", "image/webp": "webp" };
+/** Screenshots pasted from the OS clipboard arrive as "image.png"; give them a dated, unique name. */
+function namePastedFile(file: File, index: number) {
+  const generic = !file.name || /^image\.(png|jpe?g|gif|webp)$/i.test(file.name);
+  if (!generic) return file;
+  const ext = IMAGE_EXTENSION[file.type] ?? (file.name.split(".").pop() || "png");
+  return new File([file], "붙여넣은 이미지 " + clipboardStamp() + (index ? "-" + (index + 1) : "") + "." + ext, { type: file.type });
 }
 async function collectWebkitEntry(entry: WebkitEntry, parents: string[], plan: Pick<UploadPlan, "files" | "folders">) {
   const path = [...parents, entry.name];
@@ -219,6 +251,18 @@ export function WindowsExplorer() {
   const lastPointerType = useRef("mouse");
   const longPress = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
   const [clipboard, setClipboard] = useState<ClipboardState>(null);
+  // Latest clipboard for keyboard/paste listeners, which can hold an older render's closure.
+  const clipboardRef = useRef<ClipboardState>(null);
+  clipboardRef.current = clipboard;
+  const pasteFallbackTimer = useRef(0);
+  // Phone integration: Web Share API (send files to other apps), Async Clipboard API (paste
+  // images/text) and Web Share Target (files shared *to* the installed app, see public/sw.js).
+  const [shareSupported, setShareSupported] = useState(false);
+  const [clipboardReadSupported, setClipboardReadSupported] = useState(false);
+  const [sharedIncoming, setSharedIncoming] = useState<File[] | null>(null);
+  // Shown in the share banner (not the toast, which the first folder load clears).
+  const [shareTargetError, setShareTargetError] = useState("");
+  const [preparedShare, setPreparedShare] = useState<{ key: string; files: File[] } | null>(null);
   const [folderChildCount, setFolderChildCount] = useState<number | null>(null);
   const [columnWidth, setColumnWidth] = useState({ modified: 180, type: 130, size: 100 });
   const [previewWidth, setPreviewWidth] = useState(320);
@@ -357,6 +401,21 @@ export function WindowsExplorer() {
     const timer = window.setTimeout(() => setNotice(""), 5000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  useEffect(() => {
+    setShareSupported(typeof navigator.share === "function" && typeof navigator.canShare === "function");
+    setClipboardReadSupported(typeof navigator.clipboard?.read === "function");
+    // The worker only answers share-target POSTs; registering it makes the installed app a share target.
+    if ("serviceWorker" in navigator && window.isSecureContext) void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    const params = new URLSearchParams(window.location.search);
+    const shareState = params.get("share-target");
+    if (!shareState) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    if (shareState !== "1") { setShareTargetError("공유받은 파일을 가져오지 못했습니다. 앱을 한 번 연 뒤 다시 공유해 주세요."); return; }
+    void readSharedFiles().then((files) => {
+      if (files.length) setSharedIncoming(files);
+      else setShareTargetError("공유받은 파일이 없습니다.");
+    }).catch(() => setShareTargetError("공유받은 파일을 읽지 못했습니다."));
+  }, []);
   useEffect(() => {
     if (!authMessage) return;
     const timer = window.setTimeout(() => setAuthMessage(""), 5000);
@@ -1411,9 +1470,20 @@ export function WindowsExplorer() {
       } else input.select();
     }, 0);
   }
+  function copyItems(action: "copy" | "cut", items: NodeRef[]) {
+    if (!items.length) return;
+    setClipboard({ action, items });
+    // Also put the names on the system clipboard, replacing anything copied earlier in another app,
+    // so a later Ctrl+V pastes these items rather than an older screenshot or file.
+    const names = items.map((item) => item.type === "folder"
+      ? listing.folders.find((folder) => folder.id === item.id)?.name
+      : listing.files.find((file) => file.id === item.id)?.name ?? pinnedFiles.find((file) => file.id === item.id)?.name).filter(Boolean);
+    if (names.length) void navigator.clipboard?.writeText(names.join("\n")).catch(() => undefined);
+  }
   function pasteClipboard() { guardUnsavedEdit(() => { void pasteClipboardNow(); }); }
   async function pasteClipboardNow() {
-    if (!clipboard?.items.length) return;
+    const clipboard = clipboardRef.current;
+    if (!clipboard?.items.length) { await pasteFromSystemClipboard(); return; }
     setBusy(clipboard.action === "cut" ? "이동하는 중" : "복사하는 중");
     try {
       for (const item of clipboard.items) {
@@ -1429,6 +1499,74 @@ export function WindowsExplorer() {
       await loadListing(current.id, query);
     } catch (error) { setNotice(error instanceof Error ? error.message : "붙여넣지 못했습니다."); }
     finally { setBusy(""); }
+  }
+  /** Paste images/text copied in other apps (phones have no Ctrl+V): uploads them to this folder. */
+  async function pasteFromSystemClipboard() {
+    if (isTrash || archiveView) return;
+    if (typeof navigator.clipboard?.read !== "function") { setNotice("이 브라우저는 클립보드 붙여넣기를 지원하지 않습니다."); return; }
+    try {
+      const items = await navigator.clipboard.read();
+      const files: File[] = [];
+      const stamp = clipboardStamp();
+      for (const item of items) {
+        const imageType = item.types.find((type) => type.startsWith("image/"));
+        if (imageType) {
+          const blob = await item.getType(imageType);
+          files.push(new File([blob], "붙여넣은 이미지 " + stamp + (files.length ? "-" + (files.length + 1) : "") + "." + (IMAGE_EXTENSION[imageType] ?? "png"), { type: imageType }));
+        } else if (item.types.includes("text/plain")) {
+          const text = await (await item.getType("text/plain")).text();
+          if (text.trim()) files.push(new File([text], "붙여넣은 텍스트 " + stamp + (files.length ? "-" + (files.length + 1) : "") + ".txt", { type: "text/plain" }));
+        }
+      }
+      if (!files.length) { setNotice("클립보드에 붙여넣을 이미지나 텍스트가 없습니다."); return; }
+      await uploadFiles(files);
+    } catch (error) {
+      setNotice(error instanceof DOMException && error.name === "NotAllowedError"
+        ? "클립보드 접근이 허용되지 않았습니다. 브라우저의 클립보드 권한을 확인해 주세요."
+        : "클립보드를 읽지 못했습니다.");
+    }
+  }
+  /** Sends files to other apps through the OS share sheet (Web Share API Level 2). */
+  async function shareItems(items: NodeRef[]) {
+    const rows = items.filter((item) => item.type === "file")
+      .map((item) => listing.files.find((file) => file.id === item.id) ?? pinnedFiles.find((file) => file.id === item.id))
+      .filter((file): file is ExplorerFile => Boolean(file));
+    if (!rows.length) { setNotice("폴더는 공유할 수 없습니다. 파일을 선택하거나 압축한 뒤 공유해 주세요."); return; }
+    const key = rows.map((file) => file.id).join(",");
+    if (preparedShare?.key === key) { await runShare(preparedShare.files, key); return; }
+    if (rows.reduce((sum, file) => sum + Number(file.size_bytes), 0) > SHARE_MAX_BYTES) { setNotice("한 번에 200 MB 이상은 공유할 수 없습니다. 다운로드를 이용해 주세요."); return; }
+    setBusy("공유할 파일을 준비하는 중");
+    let files: File[];
+    try {
+      files = await Promise.all(rows.map(async (file) => {
+        const response = await fetch("/api/files/" + file.id + "/download", { credentials: "same-origin" });
+        if (response.status === 401) window.dispatchEvent(new Event("cloud-session-expired"));
+        if (!response.ok) throw new Error("'" + file.name + "' 파일을 불러오지 못했습니다.");
+        const blob = await response.blob();
+        return new File([blob], file.name, { type: file.mime_type || blob.type || "application/octet-stream" });
+      }));
+    } catch (error) { setNotice(error instanceof Error ? error.message : "공유할 파일을 불러오지 못했습니다."); return; }
+    finally { setBusy(""); }
+    if (!navigator.canShare({ files })) { setNotice("이 브라우저는 이 파일 형식의 공유를 지원하지 않습니다. 다운로드를 이용해 주세요."); return; }
+    await runShare(files, key);
+  }
+  async function runShare(files: File[], key: string) {
+    try { await navigator.share({ files }); setPreparedShare(null); }
+    catch (error) {
+      const name = error instanceof DOMException ? error.name : "";
+      if (name === "AbortError") { setPreparedShare(null); return; }
+      // Downloading took longer than the tap's user activation lasts (strict on iOS Safari):
+      // keep the files and let a fresh tap on the banner open the share sheet.
+      if (name === "NotAllowedError") { setPreparedShare({ key, files }); return; }
+      setPreparedShare(null);
+      setNotice("공유하지 못했습니다. 다운로드를 이용해 주세요.");
+    }
+  }
+  async function uploadSharedFiles() {
+    const files = sharedIncoming;
+    if (!files?.length || isTrash || archiveView) return;
+    setSharedIncoming(null);
+    await uploadFiles(files);
   }
   async function download(item: NodeRef) {
     if (item.type === "folder") {
@@ -1512,9 +1650,14 @@ export function WindowsExplorer() {
       if (mod && event.shiftKey && event.key.toLowerCase() === "n" && !isTrash) { event.preventDefault(); beginNewItem("folder"); }
       else if (mod && event.key.toLowerCase() === "f") { event.preventDefault(); searchInput.current?.focus(); }
       else if (mod && event.key.toLowerCase() === "a") { event.preventDefault(); setSelected([...visibleFolders.map((folder) => "folder:" + folder.id), ...visibleFiles.map((file) => "file:" + file.id)]); }
-      else if (mod && event.key.toLowerCase() === "c" && !isTrash) { event.preventDefault(); setClipboard({ action: "copy", items: selectedRefs }); }
-      else if (mod && event.key.toLowerCase() === "x" && !isTrash) { event.preventDefault(); setClipboard({ action: "cut", items: selectedRefs }); }
-      else if (mod && event.key.toLowerCase() === "v" && !isTrash) { event.preventDefault(); void pasteClipboard(); }
+      else if (mod && event.key.toLowerCase() === "c" && !isTrash) { event.preventDefault(); copyItems("copy", selectedRefs); }
+      else if (mod && event.key.toLowerCase() === "x" && !isTrash) { event.preventDefault(); copyItems("cut", selectedRefs); }
+      else if (mod && event.key.toLowerCase() === "v" && !isTrash && !archiveView) {
+        // Not prevented: the browser's paste event carries files copied in other apps (handled
+        // below). Browsers that fire no paste event on non-editable focus fall back to this timer.
+        window.clearTimeout(pasteFallbackTimer.current);
+        pasteFallbackTimer.current = window.setTimeout(() => { pasteFallbackTimer.current = 0; if (clipboardRef.current?.items.length) pasteClipboard(); }, 0);
+      }
       else if (event.key === "F2" && selectedRefs[0] && !isTrash) { event.preventDefault(); beginRename(selectedRefs[0]); }
       else if (event.key === "Delete" && selectedRefs.length) { event.preventDefault(); if (isTrash) void permanentlyDeleteItems(selectedRefs); else void deleteItems(selectedRefs); }
       else if (event.altKey && event.key === "ArrowLeft") { event.preventDefault(); goBack(); }
@@ -1528,6 +1671,21 @@ export function WindowsExplorer() {
     window.addEventListener("keydown", shortcuts);
     return () => window.removeEventListener("keydown", shortcuts);
   }, [user, documentEditorFile, visibleFolders, visibleFiles, selectedRefs, selectedFile, selected, isTrash, archiveView, archiveSelected, textEdit, dirtyEditPrompt, textFullscreen]);
+  // Ctrl+V / paste: files or screenshots from the system clipboard are uploaded to this folder;
+  // otherwise items copied inside the explorer are pasted. Re-bound each render for fresh state.
+  useEffect(() => {
+    function onPaste(event: ClipboardEvent) {
+      if (!user || documentEditorFile || textFullscreen || isTrash || archiveView) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)) return;
+      window.clearTimeout(pasteFallbackTimer.current); pasteFallbackTimer.current = 0;
+      const files = Array.from(event.clipboardData?.files ?? []);
+      if (files.length) { event.preventDefault(); void uploadFiles(files.map(namePastedFile)); return; }
+      if (clipboardRef.current?.items.length) { event.preventDefault(); pasteClipboard(); }
+    }
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  });
 
   useEffect(() => {
     const closeOutside = (event: globalThis.PointerEvent) => {
@@ -1607,6 +1765,21 @@ export function WindowsExplorer() {
       {notice ? <span>{notice}</span> : <><LoaderCircle className="win-spin" /><span>{busy}</span></>}
       {notice ? <button aria-label="알림 닫기" onClick={() => setNotice("")} type="button"><X /></button> : null}
     </div> : null}
+    {user && sharedIncoming?.length ? <div className="win-share-banner" role="status">
+      <Upload aria-hidden="true" />
+      <span className="win-share-banner-text">공유받은 파일 {sharedIncoming.length}개 <small>{isTrash || archiveView ? "업로드할 폴더로 이동해 주세요" : "→ " + current.name}</small></span>
+      <button className="is-primary" disabled={isTrash || Boolean(archiveView)} onClick={() => void uploadSharedFiles()} type="button">여기에 업로드</button>
+      <button aria-label="공유받은 파일 버리기" onClick={() => setSharedIncoming(null)} type="button"><X /></button>
+    </div> : user && shareTargetError ? <div className="win-share-banner is-error" role="alert">
+      <Upload aria-hidden="true" />
+      <span className="win-share-banner-text">{shareTargetError}</span>
+      <button aria-label="알림 닫기" onClick={() => setShareTargetError("")} type="button"><X /></button>
+    </div> : preparedShare ? <div className="win-share-banner" role="status">
+      <Share2 aria-hidden="true" />
+      <span className="win-share-banner-text">공유할 파일 {preparedShare.files.length}개 준비 완료</span>
+      <button className="is-primary" onClick={() => void runShare(preparedShare.files, preparedShare.key)} type="button">공유하기</button>
+      <button aria-label="공유 취소" onClick={() => setPreparedShare(null)} type="button"><X /></button>
+    </div> : null}
 
     <header className="win-navigation">
       <button aria-label="사이드바 열기" className="win-mobile-sidebar-toggle" onClick={() => setSidebarOpen(true)} type="button"><Menu /></button>
@@ -1641,11 +1814,12 @@ export function WindowsExplorer() {
         {newMenu ? <div className="win-menu win-dropdown"><button onClick={() => beginNewItem("folder")} type="button"><ExplorerFolderIcon />폴더</button><button onClick={() => beginNewItem("file")} type="button"><FileText />텍스트 파일</button><button onClick={() => beginNewItem("file", "새 Markdown 문서.md")} type="button"><FileText />Markdown 파일</button><button onClick={() => { setNewMenu(false); fileInput.current?.click(); }} type="button"><Upload />파일 업로드</button><button onClick={() => void chooseFolderUpload()} type="button"><FolderPlus />폴더 업로드</button></div> : null}
       </div>
       <span className="win-toolbar-divider" />
-      <button aria-label="잘라내기" disabled={!selected.length} onClick={() => setClipboard({ action: "cut", items: selectedRefs })} title="잘라내기" type="button"><Scissors /></button>
-      <button aria-label="복사" disabled={!selected.length} onClick={() => setClipboard({ action: "copy", items: selectedRefs })} title="복사" type="button"><Copy /></button>
-      <button aria-label="붙여넣기" disabled={!clipboard?.items.length} onClick={() => void pasteClipboard()} title="붙여넣기" type="button"><Clipboard /></button>
+      <button aria-label="잘라내기" disabled={!selected.length} onClick={() => copyItems("cut", selectedRefs)} title="잘라내기" type="button"><Scissors /></button>
+      <button aria-label="복사" disabled={!selected.length} onClick={() => copyItems("copy", selectedRefs)} title="복사" type="button"><Copy /></button>
+      <button aria-label="붙여넣기" disabled={!clipboard?.items.length && !clipboardReadSupported} onClick={() => void pasteClipboard()} title={clipboard?.items.length ? "붙여넣기" : "붙여넣기 (다른 앱에서 복사한 이미지·텍스트 업로드)"} type="button"><Clipboard /></button>
       <button aria-label="이름 바꾸기" disabled={!selectedSingle} onClick={() => selectedSingle && beginRename(selectedSingle)} title="이름 바꾸기" type="button"><Pencil /></button>
       <button aria-label="삭제" disabled={!selected.length} onClick={() => void deleteItems(selectedRefs)} title="삭제" type="button"><Trash2 /></button>
+      {shareSupported ? <button aria-label="공유" disabled={!selectedRefs.some((item) => item.type === "file")} onClick={() => void shareItems(selectedRefs)} title="공유 (다른 앱으로 보내기)" type="button"><Share2 /></button> : null}
       <span className="win-toolbar-divider" />
       <div className="win-compress-anchor"><button aria-label="압축" disabled={!selected.length} onClick={() => setCompressMenu((open) => !open)} title="선택 항목 압축" type="button"><Archive /><ChevronDown className="win-small-chevron" /></button>
         {compressMenu ? <div className="win-menu win-dropdown win-compress-menu"><p>압축 형식</p>
@@ -1790,8 +1964,9 @@ export function WindowsExplorer() {
         <button onClick={() => { setContextMenu(null); openNode(contextMenu.item!); }} type="button"><ArrowRight />열기</button>
         {contextMenuWebEditable && contextMenuFile ? <button onClick={() => { setContextMenu(null); openDocumentEditor(contextMenuFile); }} type="button"><FileText />웹에서 편집</button> : null}
         <button onClick={() => { const item = contextMenu.item!; const surface = contextMenu.surface; setContextMenu(null); beginRename(item, surface); }} type="button"><Pencil />이름 바꾸기</button>
-        <button onClick={() => { setClipboard({ action: "cut", items: [contextMenu.item!] }); setContextMenu(null); }} type="button"><Scissors />잘라내기</button>
-        <button onClick={() => { setClipboard({ action: "copy", items: [contextMenu.item!] }); setContextMenu(null); }} type="button"><Copy />복사</button>
+        <button onClick={() => { copyItems("cut", selected.includes(keyOf(contextMenu.item!)) ? selectedRefs : [contextMenu.item!]); setContextMenu(null); }} type="button"><Scissors />잘라내기</button>
+        <button onClick={() => { copyItems("copy", selected.includes(keyOf(contextMenu.item!)) ? selectedRefs : [contextMenu.item!]); setContextMenu(null); }} type="button"><Copy />복사</button>
+        {shareSupported && contextMenu.item.type === "file" ? <button onClick={() => { const items = selected.includes(keyOf(contextMenu.item!)) ? selectedRefs : [contextMenu.item!]; setContextMenu(null); void shareItems(items); }} type="button"><Share2 />공유</button> : null}
         {([["zip", "ZIP"], ["7z", "7z"], ["tar", "TAR"]] as const).map(([format, label]) => <button key={format} onClick={() => void compressItems(selected.includes(keyOf(contextMenu.item!)) ? selectedRefs : [contextMenu.item!], format)} type="button"><Archive />{label}으로 압축</button>)}
         <button onClick={() => { setContextMenu(null); void (selectedRefs.length > 1 ? downloadSelection() : download(contextMenu.item!)); }} type="button"><ArrowDown />{selectedRefs.length > 1 ? "선택 항목 다운로드" : "다운로드"}</button>
         {contextMenu.item.type === "folder" ? <button onClick={() => { const folder = listing.folders.find((entry) => entry.id === contextMenu.item?.id); if (folder) void togglePin(folder, !folder.is_pinned); else setContextMenu(null); }} type="button">{contextMenu.item && listing.folders.find((entry) => entry.id === contextMenu.item?.id)?.is_pinned ? <PinOff /> : <Pin />}{contextMenu.item && listing.folders.find((entry) => entry.id === contextMenu.item?.id)?.is_pinned ? "고정 해제" : "사이드바에 고정"}</button> : null}
@@ -1809,7 +1984,7 @@ export function WindowsExplorer() {
           </div> : null}
         </div>
         <hr />
-        <button disabled={!clipboard?.items.length} onClick={() => { setContextMenu(null); void pasteClipboard(); }} type="button"><Clipboard />붙여넣기</button>
+        <button disabled={!clipboard?.items.length && !clipboardReadSupported} onClick={() => { setContextMenu(null); void pasteClipboard(); }} type="button"><Clipboard />{clipboard?.items.length ? "붙여넣기" : "클립보드에서 붙여넣기"}</button>
         <button onClick={() => { setContextMenu(null); void refresh(); }} type="button"><RefreshCw />새로 고침</button>
       </>}
     </div></div> : null}

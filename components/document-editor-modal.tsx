@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, FileSpreadsheet, FileText, LoaderCircle, Save, X } from "lucide-react";
+import { CopyPlus, Download, FileSpreadsheet, FileText, LoaderCircle, Save, X } from "lucide-react";
 import {
   getConvertedOfficeExtension,
   getFileExtension,
@@ -216,13 +216,15 @@ export function DocumentEditorModal({
             ) : null}
             {isLegacyHwp ? (
               <button
-                className="doc-editor-btn"
+                aria-label="HWPX로 복사 저장"
+                className="doc-editor-btn doc-editor-hwpx-btn"
                 disabled={saving}
                 onClick={() => void triggerSaveAsHwpx()}
                 title="현재 문서를 HWPX 형식으로 같은 폴더에 복사 저장합니다"
                 type="button"
               >
-                HWPX로 복사 저장
+                <CopyPlus />
+                <span>HWPX로 복사 저장</span>
               </button>
             ) : null}
             <button

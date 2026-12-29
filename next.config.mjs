@@ -48,6 +48,11 @@ const nextConfig = {
         ]
       },
       {
+        // Service worker: always revalidated so a fix ships on the next visit.
+        source: "/sw.js",
+        headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }]
+      },
+      {
         source: "/api/files/:path*",
         headers: [
           { key: "X-Frame-Options", value: "SAMEORIGIN" },

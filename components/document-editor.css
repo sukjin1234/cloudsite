@@ -425,9 +425,21 @@
   .doc-editor-pill { padding: 2px 6px; }
   .doc-editor-btn { padding: 0 9px; }
 }
+/* Scoped to the header/toolbar: dialog buttons (e.g. "저장 안 함") keep their full width. */
 @media (max-width: 360px) {
-  .doc-editor-btn:not(.is-primary):not(.is-icon) > span, .doc-editor-extra-btn > span { display: none; }
-  .doc-editor-btn:not(.is-primary):not(.is-icon), .doc-editor-extra-btn:not(.is-icon) { justify-content: center; padding: 0; width: 40px; }
+  .doc-editor-actions .doc-editor-btn:not(.is-primary):not(.is-icon) > span, .doc-editor-extra-btn > span { display: none; }
+  .doc-editor-actions .doc-editor-btn:not(.is-primary):not(.is-icon), .doc-editor-extra-btn:not(.is-icon) { justify-content: center; padding: 0; width: 40px; }
+}
+/* The HWPX copy button is long; on phones it becomes an icon (its name stays in aria-label/title). */
+@media (max-width: 520px) {
+  .doc-editor-actions .doc-editor-hwpx-btn > span { display: none; }
+  .doc-editor-actions .doc-editor-hwpx-btn { justify-content: center; padding: 0; width: 40px; }
+}
+/* Unsaved-changes dialog on phones: full-width stacked buttons, primary action first. */
+@media (max-width: 440px) {
+  .doc-editor-confirm-dialog { padding: 18px 16px 16px; }
+  .doc-editor-confirm-actions { flex-direction: column-reverse; }
+  .doc-editor-confirm-actions .doc-editor-btn { height: 44px; width: 100%; }
 }
 @media (pointer: coarse) {
   .doc-editor-btn { height: 40px; }
