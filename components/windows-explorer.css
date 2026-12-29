@@ -610,3 +610,12 @@
 .win-share-banner.is-error { width: min(440px, calc(100vw - 24px)); }
 .win-share-banner.is-error > svg { color: #ff8f8f; }
 .win-share-banner.is-error .win-share-banner-text { font-weight: 500; }
+
+/* Drag image (setDragImage): a compact 64px tile with the item icon and a count badge. Kept
+   rendered off-screen because browsers snapshot it at dragstart. */
+.win-drag-ghost { align-items: center; background: rgba(255, 255, 255, 0.94); border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 8px; box-sizing: border-box; display: flex; height: 64px; justify-content: center; left: -1000px; pointer-events: none; position: fixed; top: -1000px; width: 64px; }
+.win-drag-ghost-icon { align-items: center; display: flex; height: 40px; justify-content: center; width: 40px; }
+.win-drag-ghost-icon > *, .win-drag-ghost-icon svg, .win-drag-ghost-icon img { display: block; height: 40px !important; margin: 0 !important; width: 40px !important; }
+.win-drag-ghost-icon img { border-radius: 3px; object-fit: cover; }
+.win-drag-ghost-count { background: #0067c0; border: 1px solid #fff; border-radius: 3px; box-sizing: border-box; color: #fff; font: 700 11px/14px "Segoe UI", system-ui, sans-serif; height: 16px; left: 11px; min-width: 16px; padding: 0 3px; position: absolute; text-align: center; top: 17px; }
+.win-drag-ghost-count:empty { display: none; }

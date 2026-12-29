@@ -288,6 +288,8 @@ export function WindowsExplorer() {
   const pendingEditAction = useRef<(() => void) | null>(null);
   const pendingTextEditFileId = useRef<string | null>(null);
   const dragHintRef = useRef<HTMLDivElement>(null);
+  // Off-screen tile used as the drag image (icon + item count), like Windows Explorer.
+  const dragGhostRef = useRef<HTMLDivElement>(null);
   const fileAreaRef = useRef<HTMLElement>(null);
   const [fileArea, setFileArea] = useState({ width: 0, compact: false });
   const current = isTrash ? trashCrumbs[trashCrumbs.length - 1] ?? TRASH : crumbs[crumbs.length - 1] ?? HOME;
@@ -1361,12 +1363,28 @@ export function WindowsExplorer() {
   function itemDragStart(event: DragEvent<HTMLElement>, item: NodeRef) {
     const items = selected.includes(keyOf(item)) ? selectedRefs : [{ id: item.id, type: item.type }];
     setDraggingItems(items);
+    // A long-press drag on touch also fires the long-press menu timer; the drag wins.
+    cancelLongPress(); setContextMenu(null);
+    paintDragGhost(event, items.length);
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData(FILE_DRAG, JSON.stringify(items.filter((entry) => entry.type === "file").map((entry) => entry.id)));
     event.dataTransfer.setData(FOLDER_DRAG, JSON.stringify(items.filter((entry) => entry.type === "folder").map((entry) => entry.id)));
   }
   function invalidMoveTarget(items: NodeRef[], targetId: string | null) {
     return items.some((item) => item.type === "folder" && (item.id === targetId || crumbs.some((crumb) => crumb.id === item.id)));
+  }
+  function paintDragGhost(event: DragEvent<HTMLElement>, count: number) {
+    const ghost = dragGhostRef.current;
+    const slot = ghost?.querySelector(".win-drag-ghost-icon");
+    const badge = ghost?.querySelector(".win-drag-ghost-count");
+    if (!ghost || !slot || !badge || typeof event.dataTransfer.setDragImage !== "function") return;
+    const source = event.currentTarget.querySelector(".win-cell-name > :first-child") ?? event.currentTarget.querySelector("svg");
+    const icon = source?.cloneNode(true) as HTMLElement | undefined;
+    if (icon instanceof HTMLImageElement) icon.loading = "eager";
+    slot.replaceChildren(...(icon ? [icon] : []));
+    badge.textContent = count > 1 ? String(count) : "";
+    // Touch: lift the tile above the fingertip so it stays visible; mouse: cursor at its lower middle.
+    event.dataTransfer.setDragImage(ghost, 32, lastPointerType.current === "touch" ? 84 : 50);
   }
   function dropOver(event: DragEvent<HTMLElement>, targetId: string | null) {
     if (isTrash) return;
@@ -1379,7 +1397,13 @@ export function WindowsExplorer() {
       event.preventDefault(); event.dataTransfer.dropEffect = allowed ? event.dataTransfer.types.includes("Files") && !internal ? "copy" : "move" : "none";
       setDropFolderId(allowed ? targetId ?? "root" : null);
       // Position the cursor label directly: dragover fires many times a second.
-      if (dragHintRef.current) dragHintRef.current.style.transform = "translate(" + (event.clientX + 14) + "px, " + (event.clientY + 18) + "px)";
+      const hint = dragHintRef.current;
+      if (hint) {
+        // Touch: beside the lifted tile, clear of the finger, and kept inside the screen.
+        const touch = lastPointerType.current === "touch";
+        const x = touch ? Math.max(8, Math.min(event.clientX + 40, window.innerWidth - hint.offsetWidth - 8)) : event.clientX + 14;
+        hint.style.transform = "translate(" + x + "px, " + (touch ? event.clientY - 70 : event.clientY + 18) + "px)";
+      }
     }
   }
   function folderNameForDrop(id: string) {
@@ -1989,6 +2013,7 @@ export function WindowsExplorer() {
       </>}
     </div></div> : null}
     <div aria-hidden="true" className={"win-drag-hint " + (dropHint ? "is-visible" : "")} ref={dragHintRef}>{dropHint}</div>
+    <div aria-hidden="true" className="win-drag-ghost" ref={dragGhostRef}><span className="win-drag-ghost-icon" /><span className="win-drag-ghost-count" /></div>
   </main>
   {textFullscreen && textEdit && selectedFile && textEdit.fileId === selectedFile.id ? <div aria-label={selectedFile.name + " 편집"} aria-modal="true" className="doc-editor-modal win-text-fullscreen" data-theme={theme} role="dialog">
     <header className="doc-editor-header">
