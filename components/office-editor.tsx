@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { LoaderCircle } from "lucide-react";
 import { createViewerController, DocViewer, type DocumentClient } from "@p10node/office-engine";
 import {
@@ -26,6 +26,8 @@ type OfficeEditorProps = {
   onSaved: (file: CloudFile, message: string, converted?: boolean) => void;
   onSavingChange: (saving: boolean) => void;
   theme: "dark" | "light";
+  /** Host controls appended to the right end of the engine's toolbar (and shown while loading). */
+  toolbarExtra?: ReactNode;
 };
 
 export function OfficeEditor({
@@ -36,7 +38,8 @@ export function OfficeEditor({
   onError,
   onSaved,
   onSavingChange,
-  theme
+  theme,
+  toolbarExtra
 }: OfficeEditorProps) {
   const [buffer, setBuffer] = useState<ArrayBuffer | null>(null);
   const [loadError, setLoadError] = useState<string>("");
@@ -184,20 +187,26 @@ export function OfficeEditor({
     [controller]
   );
 
-  if (loading) {
+  // The engine's toolbar (which hosts the Download/Close controls) only exists once the viewer
+  // renders, so keep those controls reachable while loading or after a load failure.
+  if (loading || loadError || !buffer) {
     return (
-      <div className="doc-editor-state">
-        <LoaderCircle className="doc-editor-spin" />
-        <span>문서를 불러오는 중…</span>
-      </div>
-    );
-  }
-
-  if (loadError || !buffer) {
-    return (
-      <div className="doc-editor-state is-error">
-        <strong>문서를 열지 못했습니다</strong>
-        <span>{loadError || "파일 내용을 읽지 못했습니다."}</span>
+      <div className="doc-editor-fallback">
+        <div className="doc-editor-fallback-bar">
+          <strong className="doc-editor-filename" title={file.name}>{file.name}</strong>
+          {toolbarExtra}
+        </div>
+        {loading ? (
+          <div className="doc-editor-state">
+            <LoaderCircle className="doc-editor-spin" />
+            <span>문서를 불러오는 중…</span>
+          </div>
+        ) : (
+          <div className="doc-editor-state is-error">
+            <strong>문서를 열지 못했습니다</strong>
+            <span>{loadError || "파일 내용을 읽지 못했습니다."}</span>
+          </div>
+        )}
       </div>
     );
   }
@@ -232,6 +241,7 @@ export function OfficeEditor({
         style={{ height: "100%", width: "100%" }}
         theme={theme}
         toolbar
+        toolbarExtra={toolbarExtra}
       />
     </div>
   );

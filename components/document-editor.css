@@ -329,3 +329,85 @@
     padding: 0 9px;
   }
 }
+
+/* Host controls appended to the office engine's toolbar (.de-bar): pushed to its right end. */
+.doc-editor-toolbar-extra {
+  align-items: center;
+  display: inline-flex;
+  flex: 0 1 auto;
+  gap: 8px;
+  margin-left: auto;
+  min-width: 0;
+  order: 99;
+}
+
+/* Matches the engine's .de-mode buttons; also styled here for the loading fallback, before the
+   engine stylesheet is injected. */
+.doc-editor-extra-btn {
+  align-items: center;
+  background: var(--de-chrome, var(--de-host-btn));
+  border: 1px solid var(--de-border, var(--de-host-line));
+  border-radius: var(--de-radius, 6px);
+  box-sizing: border-box;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  font: inherit;
+  font-weight: 500;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.doc-editor-extra-btn:hover:not(:disabled) {
+  background: var(--de-hover, var(--de-host-btn-hover));
+}
+
+.doc-editor-extra-btn:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.doc-editor-extra-btn.is-icon {
+  justify-content: center;
+  padding: 0;
+  width: 28px;
+}
+
+.doc-editor-extra-btn svg {
+  height: 15px;
+  width: 15px;
+}
+
+.doc-editor-toolbar-extra .doc-editor-error-text {
+  max-width: 220px;
+}
+
+.doc-editor-fallback {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+}
+
+.doc-editor-fallback-bar {
+  align-items: center;
+  background: var(--de-host-header);
+  border-bottom: 1px solid var(--de-host-line);
+  display: flex;
+  flex: 0 0 auto;
+  font-size: 13px;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 12px;
+}
+
+.doc-editor-fallback .doc-editor-state {
+  flex: 1 1 auto;
+  height: auto;
+}

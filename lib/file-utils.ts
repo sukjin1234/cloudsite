@@ -245,10 +245,22 @@ export function isDelimitedSpreadsheet(fileName: string): boolean {
   return DELIMITED_SPREADSHEET_EXTENSIONS.has(getFileExtension(fileName));
 }
 
+const PLAIN_TEXT_EDIT_EXTENSIONS = new Set(["txt", "md", "markdown"]);
+
+/** Plain-text files edited in place in the preview panel (no web document editor). */
+export function isPlainTextEditableFile(fileName: string): boolean {
+  return PLAIN_TEXT_EDIT_EXTENSIONS.has(getFileExtension(fileName));
+}
+
+export function isMarkdownFile(fileName: string): boolean {
+  const extension = getFileExtension(fileName);
+  return extension === "md" || extension === "markdown";
+}
+
 export function isServerEditableFile(fileName: string): boolean {
   const extension = getFileExtension(fileName);
   return (
-    extension === "txt" ||
+    PLAIN_TEXT_EDIT_EXTENSIONS.has(extension) ||
     HWP_EXTENSIONS.has(extension) ||
     OFFICE_NATIVE_EDIT_EXTENSIONS.has(extension) ||
     DELIMITED_SPREADSHEET_EXTENSIONS.has(extension)

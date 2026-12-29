@@ -133,6 +133,44 @@ export function DocumentEditorModal({
 
   if (!engine) return null;
 
+  // Office files: the engine's own toolbar already shows the file name, size and Save, so the host
+  // header is dropped and only status, Download and Close are added to that toolbar's right end.
+  const officeToolbarExtra = (
+    <div className="doc-editor-toolbar-extra">
+      {saving ? (
+        <span className="doc-editor-pill is-saving">
+          <LoaderCircle className="doc-editor-spin" />
+          저장 중…
+        </span>
+      ) : statusMessage ? (
+        <span className="doc-editor-pill is-saved" title={statusMessage}>{statusMessage}</span>
+      ) : convertedExt ? (
+        <span className="doc-editor-hint" title={`저장 시 원본을 보존하고 .${convertedExt} 새 파일로 저장됩니다`}>
+          .{convertedExt}로 저장
+        </span>
+      ) : null}
+      {errorMessage ? (
+        <span className="doc-editor-error-text" role="alert" title={errorMessage}>
+          {errorMessage}
+        </span>
+      ) : null}
+      <a className="de-mode doc-editor-extra-btn" href={`/api/files/${file.id}/download`} title="원본 파일 다운로드">
+        <Download />
+        <span>다운로드</span>
+      </a>
+      <button
+        aria-label="편집기 닫기"
+        className="de-mode doc-editor-extra-btn is-icon"
+        disabled={saving}
+        onClick={() => void requestClose()}
+        title="닫기"
+        type="button"
+      >
+        <X />
+      </button>
+    </div>
+  );
+
   const isSpreadsheet = ["XLSX", "XLSM", "XLTX", "XLTM", "XLS", "ODS", "CSV", "TSV"].includes(extension);
 
   return (
@@ -143,79 +181,81 @@ export function DocumentEditorModal({
       data-theme={theme}
       role="dialog"
     >
-      <header className="doc-editor-header">
-        <div className="doc-editor-title-group">
-          <span className={`doc-editor-badge is-${engine}`}>
-            {isSpreadsheet ? <FileSpreadsheet /> : <FileText />}
-            {extension || "DOC"}
-          </span>
-          <strong className="doc-editor-filename" title={file.name}>
-            {file.name}
-          </strong>
-          {saving ? (
-            <span className="doc-editor-pill is-saving">
-              <LoaderCircle className="doc-editor-spin" />
-              저장 중…
+      {engine === "hwp" ? (
+        <header className="doc-editor-header">
+          <div className="doc-editor-title-group">
+            <span className={`doc-editor-badge is-${engine}`}>
+              {isSpreadsheet ? <FileSpreadsheet /> : <FileText />}
+              {extension || "DOC"}
             </span>
-          ) : dirty ? (
-            <span className="doc-editor-pill is-dirty">수정됨</span>
-          ) : statusMessage ? (
-            <span className="doc-editor-pill is-saved">{statusMessage}</span>
-          ) : null}
-          {convertedExt ? (
-            <span className="doc-editor-hint">
-              저장 시 원본을 보존하고 .{convertedExt} 새 파일로 저장됩니다
-            </span>
-          ) : null}
-        </div>
+            <strong className="doc-editor-filename" title={file.name}>
+              {file.name}
+            </strong>
+            {saving ? (
+              <span className="doc-editor-pill is-saving">
+                <LoaderCircle className="doc-editor-spin" />
+                저장 중…
+              </span>
+            ) : dirty ? (
+              <span className="doc-editor-pill is-dirty">수정됨</span>
+            ) : statusMessage ? (
+              <span className="doc-editor-pill is-saved">{statusMessage}</span>
+            ) : null}
+            {convertedExt ? (
+              <span className="doc-editor-hint">
+                저장 시 원본을 보존하고 .{convertedExt} 새 파일로 저장됩니다
+              </span>
+            ) : null}
+          </div>
 
-        <div className="doc-editor-actions">
-          {errorMessage ? (
-            <span className="doc-editor-error-text" role="alert" title={errorMessage}>
-              {errorMessage}
-            </span>
-          ) : null}
-          {isLegacyHwp ? (
+          <div className="doc-editor-actions">
+            {errorMessage ? (
+              <span className="doc-editor-error-text" role="alert" title={errorMessage}>
+                {errorMessage}
+              </span>
+            ) : null}
+            {isLegacyHwp ? (
+              <button
+                className="doc-editor-btn"
+                disabled={saving}
+                onClick={() => void triggerSaveAsHwpx()}
+                title="현재 문서를 HWPX 형식으로 같은 폴더에 복사 저장합니다"
+                type="button"
+              >
+                HWPX로 복사 저장
+              </button>
+            ) : null}
             <button
-              className="doc-editor-btn"
+              className="doc-editor-btn is-primary"
               disabled={saving}
-              onClick={() => void triggerSaveAsHwpx()}
-              title="현재 문서를 HWPX 형식으로 같은 폴더에 복사 저장합니다"
+              onClick={() => void triggerSave()}
+              title="클라우드에 저장 (Ctrl+S)"
               type="button"
             >
-              HWPX로 복사 저장
+              <Save />
+              <span>{convertedExt ? `.${convertedExt}로 저장` : "저장"}</span>
             </button>
-          ) : null}
-          <button
-            className="doc-editor-btn is-primary"
-            disabled={saving}
-            onClick={() => void triggerSave()}
-            title="클라우드에 저장 (Ctrl+S)"
-            type="button"
-          >
-            <Save />
-            <span>{convertedExt ? `.${convertedExt}로 저장` : "저장"}</span>
-          </button>
-          <a
-            className="doc-editor-btn"
-            href={`/api/files/${file.id}/download`}
-            title="원본 파일 다운로드"
-          >
-            <Download />
-            <span>다운로드</span>
-          </a>
-          <button
-            aria-label="편집기 닫기"
-            className="doc-editor-btn is-icon"
-            disabled={saving}
-            onClick={() => void requestClose()}
-            title="닫기"
-            type="button"
-          >
-            <X />
-          </button>
-        </div>
-      </header>
+            <a
+              className="doc-editor-btn"
+              href={`/api/files/${file.id}/download`}
+              title="원본 파일 다운로드"
+            >
+              <Download />
+              <span>다운로드</span>
+            </a>
+            <button
+              aria-label="편집기 닫기"
+              className="doc-editor-btn is-icon"
+              disabled={saving}
+              onClick={() => void requestClose()}
+              title="닫기"
+              type="button"
+            >
+              <X />
+            </button>
+          </div>
+        </header>
+      ) : null}
 
       <div className="doc-editor-body">
         {engine === "hwp" ? (
@@ -232,6 +272,7 @@ export function DocumentEditorModal({
             editorRef={editorRef}
             file={file}
             onClose={() => void requestClose()}
+            toolbarExtra={officeToolbarExtra}
             onDirtyChange={setDirty}
             onError={handleError}
             onSaved={handleSaved}

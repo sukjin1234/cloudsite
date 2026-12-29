@@ -4,7 +4,9 @@ import { type ChangeEvent, type DragEvent, type FormEvent, type PointerEvent, ty
 import Image from "next/image";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Archive, Check, ChevronDown, ChevronRight, Clipboard, Copy, File, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, FolderPlus, Grid2X2, HardDrive, LoaderCircle, List, LogOut, Menu, Moon, Pencil, Pin, PinOff, Plus, RefreshCw, Search, Scissors, Sun, Trash2, Upload, X } from "lucide-react";
 import hljs from "highlight.js/lib/common";
-import { ensureTextFileExtension, formatFileSize, getPreviewKind, getWebEditorEngine, uniqueDisplayName, WEB_EDITOR_MAX_BYTES } from "@/lib/file-utils";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { ensureTextFileExtension, formatFileSize, getPreviewKind, getWebEditorEngine, isMarkdownFile, isPlainTextEditableFile, uniqueDisplayName, WEB_EDITOR_MAX_BYTES } from "@/lib/file-utils";
 import type { ArchiveEntry } from "@/lib/archive-utils";
 import { parseXlsxPreview, type SpreadsheetPreview } from "@/lib/xlsx-preview";
 import type { CloudFile, Folder as CloudFolder, PreviewKind } from "@/lib/types";
@@ -164,6 +166,7 @@ export function WindowsExplorer() {
   const [shakeEditKey, setShakeEditKey] = useState<string | null>(null);
   const [newItemDraft, setNewItemDraft] = useState<"folder" | "file" | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; item?: NodeRef; pinned?: CloudFolder; surface?: "sidebar" } | null>(null);
+  const [contextNewMenu, setContextNewMenu] = useState(false);
   const [clipboard, setClipboard] = useState<ClipboardState>(null);
   const [folderChildCount, setFolderChildCount] = useState<number | null>(null);
   const [columnWidth, setColumnWidth] = useState({ modified: 180, type: 130, size: 100 });
@@ -188,6 +191,8 @@ export function WindowsExplorer() {
   const creatingItem = useRef(false);
   const resizeState = useRef<{ target: "modified" | "type" | "size" | "preview"; x: number; width: number } | null>(null);
   const pendingEditAction = useRef<(() => void) | null>(null);
+  const pendingTextEditFileId = useRef<string | null>(null);
+  const dragHintRef = useRef<HTMLDivElement>(null);
   const current = isTrash ? trashCrumbs[trashCrumbs.length - 1] ?? TRASH : crumbs[crumbs.length - 1] ?? HOME;
   const navigationState = useRef({ crumbs, history, historyIndex });
   navigationState.current = { crumbs, history, historyIndex };
@@ -391,6 +396,16 @@ export function WindowsExplorer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedFile?.id]);
 
+  useEffect(() => {
+    const fileId = pendingTextEditFileId.current;
+    if (!fileId || preview.status === "idle" || preview.status === "loading") return;
+    pendingTextEditFileId.current = null;
+    if (preview.file.id !== fileId) return;
+    if (preview.status === "ready" && preview.kind === "text" && !isTrash) {
+      setTextEdit({ fileId, original: preview.text ?? "", draft: preview.text ?? "" });
+    }
+  }, [preview, isTrash]);
+
   function cancelPreview() {
     previewAbort.current?.abort();
     previewAbort.current = null;
@@ -528,9 +543,24 @@ export function WindowsExplorer() {
   }
 
   function beginTextEdit() {
-    if (isTrash || !selectedFile || !selectedFile.name.toLocaleLowerCase("en-US").endsWith(".txt") || Number(selectedFile.size_bytes) >= PREVIEW_LIMIT) return;
+    if (isTrash || !selectedFile || !isPlainTextEditableFile(selectedFile.name) || Number(selectedFile.size_bytes) >= PREVIEW_LIMIT) return;
     if (preview.status !== "ready" || preview.kind !== "text") return;
     setTextEdit({ fileId: selectedFile.id, original: preview.text ?? "", draft: preview.text ?? "" });
+  }
+
+  // Double-click on a .txt/.md file: select it and switch the preview panel into edit mode as soon
+  // as its content has loaded.
+  function beginTextEditFor(file: ExplorerFile) {
+    if (isTrash) return;
+    const key = "file:" + file.id;
+    if (selectedFile?.id === file.id && preview.status === "ready" && preview.file.id === file.id && preview.kind === "text") {
+      pendingTextEditFileId.current = null;
+      setTextEdit({ fileId: file.id, original: preview.text ?? "", draft: preview.text ?? "" });
+      return;
+    }
+    pendingTextEditFileId.current = file.id;
+    if (selected.length !== 1 || selected[0] !== key) setSelected([key]);
+    else void loadPreview(file);
   }
 
   function cancelTextEdit() {
@@ -767,6 +797,7 @@ export function WindowsExplorer() {
     } else {
       const file = listing.files.find((entry) => entry.id === item.id) ?? pinnedFiles.find((entry) => entry.id === item.id);
       if (file && getPreviewKind(file.mime_type, file.name) === "archive") void loadArchive(file);
+      else if (file && isPlainTextEditableFile(file.name) && Number(file.size_bytes) < PREVIEW_LIMIT && listing.files.some((entry) => entry.id === file.id)) beginTextEditFor(file);
       else if (file && getWebEditorEngine(file.name, file.mime_type) && Number(file.size_bytes) < WEB_EDITOR_MAX_BYTES) openDocumentEditor(file);
       else window.open("/api/files/" + item.id + "/content", "_blank", "noopener,noreferrer");
     }
@@ -812,13 +843,19 @@ export function WindowsExplorer() {
   function cancelInlineName() {
     setNewItemDraft(null); setEditName(null); setShakeEditKey(null);
   }
-  function beginNewItem(type: "folder" | "file") { guardUnsavedEdit(() => beginNewItemNow(type)); }
-  function beginNewItemNow(type: "folder" | "file") {
-    if (isTrash) return;
-    const name = type === "folder" ? "새 폴더" : "새 텍스트 문서.txt";
-    setNewMenu(false); setNewItemDraft(type); setSelected([]); creatingItem.current = false;
+  function beginNewItem(type: "folder" | "file", defaultName?: string) { guardUnsavedEdit(() => beginNewItemNow(type, defaultName)); }
+  function beginNewItemNow(type: "folder" | "file", defaultName?: string) {
+    if (isTrash || archiveView) return;
+    const name = defaultName ?? (type === "folder" ? "새 폴더" : "새 텍스트 문서.txt");
+    setNewMenu(false); setContextMenu(null); setContextNewMenu(false); setNewItemDraft(type); setSelected([]); creatingItem.current = false;
     setEditName({ key: "new-item", value: name }); setShakeEditKey(null);
-    window.setTimeout(() => { const input = document.querySelector<HTMLInputElement>('[data-edit-key="new-item"]'); input?.focus(); input?.select(); }, 0);
+    window.setTimeout(() => {
+      const input = document.querySelector<HTMLInputElement>('[data-edit-key="new-item"]');
+      if (!input) return;
+      input.focus();
+      const dot = name.lastIndexOf(".");
+      if (type === "file" && dot > 0) input.setSelectionRange(0, dot); else input.select();
+    }, 0);
   }
   async function saveNewItem(name: string) {
     const type = newItemDraft;
@@ -1149,11 +1186,31 @@ export function WindowsExplorer() {
   function dropOver(event: DragEvent<HTMLElement>, targetId: string | null) {
     if (isTrash) return;
     if ([FILE_DRAG, FOLDER_DRAG, "Files"].some((type) => event.dataTransfer.types.includes(type))) {
+      // The innermost target (a folder row) decides; without this the list/shell handlers that run
+      // afterwards reset the highlight to the current folder.
+      event.stopPropagation();
       const internal = event.dataTransfer.types.includes(FILE_DRAG) || event.dataTransfer.types.includes(FOLDER_DRAG);
       const allowed = !internal || !invalidMoveTarget(draggingItems, targetId);
       event.preventDefault(); event.dataTransfer.dropEffect = allowed ? event.dataTransfer.types.includes("Files") && !internal ? "copy" : "move" : "none";
       setDropFolderId(allowed ? targetId ?? "root" : null);
+      // Position the cursor label directly: dragover fires many times a second.
+      if (dragHintRef.current) dragHintRef.current.style.transform = "translate(" + (event.clientX + 14) + "px, " + (event.clientY + 18) + "px)";
     }
+  }
+  function folderNameForDrop(id: string) {
+    if (id === "root") return HOME.name;
+    return listing.folders.find((entry) => entry.id === id)?.name
+      ?? pinned.find((entry) => entry.id === id)?.name
+      ?? rootListing.folders.find((entry) => entry.id === id)?.name
+      ?? crumbs.find((entry) => entry.id === id)?.name
+      ?? "폴더";
+  }
+  function showBackgroundContext(event: MouseEvent) {
+    if (event.defaultPrevented) return;
+    if (isTrash || archiveView) return;
+    event.preventDefault();
+    const x = event.clientX; const y = event.clientY;
+    guardUnsavedEdit(() => { setSelected([]); setContextNewMenu(false); setContextMenu({ x, y }); });
   }
   function getNodeName(item: NodeRef) {
     return item.type === "file"
@@ -1387,7 +1444,7 @@ export function WindowsExplorer() {
   const showSidebarItems = true;
   const usedGb = (storage.usedBytes / (1024 ** 3)).toFixed(3);
   const quotaGb = (storage.quotaBytes / (1024 ** 3)).toFixed(2);
-  const selectedTxtFile = Boolean(selectedFile?.name.toLocaleLowerCase("en-US").endsWith(".txt"));
+  const selectedTxtFile = Boolean(selectedFile && isPlainTextEditableFile(selectedFile.name));
   const selectedWebEditorEngine = selectedFile ? getWebEditorEngine(selectedFile.name, selectedFile.mime_type) : null;
   const canOpenWebEditor = Boolean(selectedFile && !isTrash && selectedWebEditorEngine && Number(selectedFile.size_bytes) < WEB_EDITOR_MAX_BYTES);
   const editingSelectedFile = Boolean(textEdit && selectedTxtFile && textEdit.fileId === selectedFile?.id);
@@ -1397,7 +1454,10 @@ export function WindowsExplorer() {
     : null;
   const contextMenuWebEditable = Boolean(contextMenuFile && !isTrash && getWebEditorEngine(contextMenuFile.name, contextMenuFile.mime_type));
 
-  return <><main className={"win-shell " + (sidebarOpen ? "is-sidebar-open " : "")} data-theme={theme} onDragOver={(event) => !archiveView && dropOver(event, isTrash ? null : current.id)} onDrop={(event) => !archiveView && void dropOnFolder(event, isTrash ? null : current.id)} style={{ "--win-preview-width": previewWidth + "px", "--win-modified-width": columnWidth.modified + "px", "--win-type-width": columnWidth.type + "px", "--win-size-width": columnWidth.size + "px" } as CSSProperties}>
+  const dropHint = dropFolderId && (draggingItems.length ? dropFolderId !== (current.id ?? "root") : true)
+    ? (draggingItems.length ? "→ " + folderNameForDrop(dropFolderId) + "(으)로 이동" : "+ " + folderNameForDrop(dropFolderId) + "에 업로드")
+    : "";
+  return <><main className={"win-shell " + (sidebarOpen ? "is-sidebar-open " : "")} data-theme={theme} onDragLeave={(event) => { if (!event.relatedTarget || !event.currentTarget.contains(event.relatedTarget as Node)) setDropFolderId(null); }} onDragOver={(event) => !archiveView && dropOver(event, isTrash ? null : current.id)} onDrop={(event) => !archiveView && void dropOnFolder(event, isTrash ? null : current.id)} style={{ "--win-preview-width": previewWidth + "px", "--win-modified-width": columnWidth.modified + "px", "--win-type-width": columnWidth.type + "px", "--win-size-width": columnWidth.size + "px" } as CSSProperties}>
     <input className="win-hidden" multiple onChange={(event: ChangeEvent<HTMLInputElement>) => void uploadFiles(event.target.files)} ref={fileInput} type="file" />
     <input className="win-hidden" multiple onChange={(event: ChangeEvent<HTMLInputElement>) => void handleFolderInput(event)} ref={folderInput} type="file" {...({ webkitdirectory: "" } as InputHTMLAttributes<HTMLInputElement>)} />
     {notice || busy ? <div className={"win-toast " + (notice ? "is-error" : "")} role={notice ? "alert" : "status"}>
@@ -1435,7 +1495,7 @@ export function WindowsExplorer() {
         <button className="win-toolbar-trash-action" disabled={!selected.length} onClick={() => void permanentlyDeleteItems(selectedRefs)} type="button"><Trash2 /><span>영구 삭제</span></button>
       </> : <>
       <div className="win-new-menu-anchor"><button className="win-toolbar-new" onClick={() => setNewMenu((open) => !open)} type="button"><Plus /><span>새로 만들기</span><ChevronDown className="win-small-chevron" /></button>
-        {newMenu ? <div className="win-menu win-dropdown"><button onClick={() => beginNewItem("folder")} type="button"><ExplorerFolderIcon />폴더</button><button onClick={() => beginNewItem("file")} type="button"><FileText />텍스트 파일</button><button onClick={() => { setNewMenu(false); fileInput.current?.click(); }} type="button"><Upload />파일 업로드</button><button onClick={() => void chooseFolderUpload()} type="button"><FolderPlus />폴더 업로드</button></div> : null}
+        {newMenu ? <div className="win-menu win-dropdown"><button onClick={() => beginNewItem("folder")} type="button"><ExplorerFolderIcon />폴더</button><button onClick={() => beginNewItem("file")} type="button"><FileText />텍스트 파일</button><button onClick={() => beginNewItem("file", "새 Markdown 문서.md")} type="button"><FileText />Markdown 파일</button><button onClick={() => { setNewMenu(false); fileInput.current?.click(); }} type="button"><Upload />파일 업로드</button><button onClick={() => void chooseFolderUpload()} type="button"><FolderPlus />폴더 업로드</button></div> : null}
       </div>
       <span className="win-toolbar-divider" />
       <button aria-label="잘라내기" disabled={!selected.length} onClick={() => setClipboard({ action: "cut", items: selectedRefs })} title="잘라내기" type="button"><Scissors /></button>
@@ -1492,7 +1552,7 @@ export function WindowsExplorer() {
     </aside>
     {sidebarOpen ? <button aria-label="사이드바 닫기" className="win-sidebar-backdrop" onClick={() => setSidebarOpen(false)} type="button" /> : null}
 
-    <section className="win-file-area" onDragOver={(event) => !archiveView && dropOver(event, current.id)} onDrop={(event) => !archiveView && void dropOnFolder(event, current.id)}>
+    <section className="win-file-area" onContextMenu={showBackgroundContext} onDragOver={(event) => !archiveView && dropOver(event, current.id)} onDrop={(event) => !archiveView && void dropOnFolder(event, current.id)}>
       {archiveView ? <>
         <div className="win-table-head" role="row"><div className="win-name-head">이름</div><div className="win-name-head">수정한 날짜</div><div className="win-name-head">유형</div><div className="win-name-head">크기</div></div>
         <div className="win-items">
@@ -1510,7 +1570,7 @@ export function WindowsExplorer() {
         <button className="win-name-head" onClick={() => { setSortBy("name"); setDescending((value) => sortBy === "name" ? !value : false); }} type="button">이름{sortBy === "name" ? <span>{descending ? " ↓" : " ↑"}</span> : null}</button>
         {(["modified", "type", "size"] as const).map((column) => <div className={"win-col-head win-col-" + column} key={column}><button onClick={() => { setSortBy(column); setDescending((value) => sortBy === column ? !value : false); }} type="button">{isTrash ? (column === "modified" ? "원래 위치" : column === "type" ? "삭제한 날짜" : "크기") : (column === "modified" ? "수정한 날짜" : column === "type" ? "유형" : "크기")}{!isTrash && sortBy === column ? <span>{descending ? " ↓" : " ↑"}</span> : null}</button>{!isTrash ? <button aria-label={column + " 열 너비 조절"} className="win-column-resizer" onPointerDown={(event) => resizeColumn(column, event)} type="button" /> : null}</div>)}
       </div> : null}
-      <div className={"win-items " + (view === "icons" ? "is-icons " : "") + (virtualized ? "is-virtualized" : "")} onClick={(event) => { if (event.target === event.currentTarget) guardUnsavedEdit(() => setSelected([])); }} onPointerDown={(event) => { if (event.target === event.currentTarget) { event.preventDefault(); setSelectionBox({ startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY }); } }} onDragOver={(event) => dropOver(event, current.id)} onDrop={(event) => void dropOnFolder(event, current.id)} onScroll={(event) => setItemsViewport({ height: event.currentTarget.clientHeight, scrollTop: event.currentTarget.scrollTop, width: event.currentTarget.clientWidth })} ref={itemsViewportRef} style={virtualized ? { height: Math.ceil(totalItems / virtualColumns) * virtualRowHeight, flex: "0 0 auto" } : undefined}>
+      <div className={"win-items " + (view === "icons" ? "is-icons " : "") + (virtualized ? "is-virtualized" : "")} onClick={(event) => { if (event.target === event.currentTarget) guardUnsavedEdit(() => setSelected([])); }} onPointerDown={(event) => { if (event.target === event.currentTarget && event.button === 0) { event.preventDefault(); setSelectionBox({ startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY }); } }} onDragOver={(event) => dropOver(event, current.id)} onDrop={(event) => void dropOnFolder(event, current.id)} onScroll={(event) => setItemsViewport({ height: event.currentTarget.clientHeight, scrollTop: event.currentTarget.scrollTop, width: event.currentTarget.clientWidth })} ref={itemsViewportRef} style={virtualized ? { height: Math.ceil(totalItems / virtualColumns) * virtualRowHeight, flex: "0 0 auto" } : undefined}>
         {selectionBox ? <div aria-hidden="true" className="win-selection-rectangle" style={{ left: Math.min(selectionBox.startX, selectionBox.x), top: Math.min(selectionBox.startY, selectionBox.y), width: Math.abs(selectionBox.x - selectionBox.startX), height: Math.abs(selectionBox.y - selectionBox.startY) }} /> : null}
         {newItemDraft ? <div className={"win-row win-new-item-row is-name-editing " + (view === "icons" ? "win-tile" : "")}><div className="win-cell win-cell-name is-name-editing">{newItemDraft === "folder" ? <ExplorerFolderIcon /> : <span className="win-file-icon win-file-text"><FileText aria-hidden="true" /></span>}{renderNameEditor("new-item", newItemDraft, newItemDraft === "folder" ? "새 폴더 이름" : "새 텍스트 파일 이름", newItemDraft === "folder" ? "새 폴더" : "새 텍스트 문서.txt", undefined, true)}</div><span className="win-cell win-cell-modified" /><span className="win-cell win-cell-type" /><span className="win-cell win-cell-size" /></div> : null}
         {renderFolders.map((folder, localIndex) => { const index = visibleStart + localIndex; const key = "folder:" + folder.id; const editing = editName?.key === key && editName.surface !== "sidebar"; return <div aria-selected={selected.includes(key)} className={"win-row " + (view === "icons" ? "win-tile " : "") + (selected.includes(key) ? "is-selected " : "") + (dropFolderId === folder.id ? "is-drop-target " : "") + (editing ? "is-name-editing" : "")} data-item-key={key} draggable={!isTrash} onClick={(event) => changeSelection("folder", folder.id, event)} onContextMenu={(event) => showItemContext(event, { id: folder.id, type: "folder" })} onDoubleClick={() => openNode({ id: folder.id, type: "folder" })} onDragStart={(event) => itemDragStart(event, { id: folder.id, type: "folder" })} onDragEnd={() => { setDraggingItems([]); setDropFolderId(null); }} onDragOver={(event) => dropOver(event, folder.id)} onDrop={(event) => void dropOnFolder(event, folder.id)} key={folder.id} role="row" style={virtualStyle(index)} tabIndex={0}>
@@ -1568,7 +1628,7 @@ export function WindowsExplorer() {
       <h2 id="win-unsaved-title">저장하지 않은 변경 사항</h2><p>파일을 저장하거나, 변경 사항을 버린 뒤 이동할 수 있습니다.</p>
       <div className="win-dialog-actions"><button onClick={() => void resolveUnsavedEdit("cancel")} type="button">취소</button><button onClick={() => void resolveUnsavedEdit("discard")} type="button">버리기</button><button className="is-primary" onClick={() => void resolveUnsavedEdit("save")} type="button">저장</button></div>
     </section></div> : null}
-    {contextMenu ? <div className="win-context-backdrop" onClick={() => setContextMenu(null)}><div className="win-menu win-context-menu" onClick={(event) => event.stopPropagation()} style={{ left: Math.min(contextMenu.x, window.innerWidth - 235), top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 360)) }}>
+    {contextMenu ? <div className="win-context-backdrop" onClick={() => setContextMenu(null)} onContextMenu={(event) => { event.preventDefault(); setContextMenu(null); }}><div className={"win-menu win-context-menu " + (!contextMenu.item && !contextMenu.pinned ? "is-background" : "")} onClick={(event) => event.stopPropagation()} style={{ left: Math.min(contextMenu.x, window.innerWidth - 235), top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - (!contextMenu.item && !contextMenu.pinned ? 140 : 360))) }}>
       {contextMenu.pinned ? <>
         <button onClick={() => { setContextMenu(null); void navigate(contextMenu.pinned!); }} type="button"><ExplorerFolderIcon />열기</button>
         <button onClick={() => { setContextMenu(null); void renamePinned(contextMenu.pinned!); }} type="button"><Pencil />이름 바꾸기</button>
@@ -1587,8 +1647,24 @@ export function WindowsExplorer() {
         <button onClick={() => { setContextMenu(null); void (selectedRefs.length > 1 ? downloadSelection() : download(contextMenu.item!)); }} type="button"><ArrowDown />{selectedRefs.length > 1 ? "선택 항목 다운로드" : "다운로드"}</button>
         {contextMenu.item.type === "folder" ? <button onClick={() => { const folder = listing.folders.find((entry) => entry.id === contextMenu.item?.id); if (folder) void togglePin(folder, !folder.is_pinned); else setContextMenu(null); }} type="button">{contextMenu.item && listing.folders.find((entry) => entry.id === contextMenu.item?.id)?.is_pinned ? <PinOff /> : <Pin />}{contextMenu.item && listing.folders.find((entry) => entry.id === contextMenu.item?.id)?.is_pinned ? "고정 해제" : "사이드바에 고정"}</button> : null}
         <button className="is-danger" onClick={() => { setContextMenu(null); void deleteItems([contextMenu.item!]); }} type="button"><Trash2 />휴지통으로 이동</button>
-      </> : null}
+      </> : <>
+        <div className="win-context-submenu-anchor" onMouseEnter={() => setContextNewMenu(true)} onMouseLeave={() => setContextNewMenu(false)}>
+          <button aria-expanded={contextNewMenu} aria-haspopup="menu" className={contextNewMenu ? "is-open" : ""} onClick={() => setContextNewMenu((open) => !open)} type="button"><Plus />새로 만들기<ChevronRight className="win-submenu-chevron" /></button>
+          {contextNewMenu ? <div className={"win-menu win-context-submenu " + (contextMenu.x > window.innerWidth - 450 ? "is-left" : "")} role="menu">
+            <button onClick={() => beginNewItem("folder")} role="menuitem" type="button"><ExplorerFolderIcon />폴더</button>
+            <button onClick={() => beginNewItem("file")} role="menuitem" type="button"><FileText />텍스트 문서</button>
+            <button onClick={() => beginNewItem("file", "새 Markdown 문서.md")} role="menuitem" type="button"><FileText />Markdown 문서</button>
+            <hr />
+            <button onClick={() => { setContextMenu(null); fileInput.current?.click(); }} role="menuitem" type="button"><Upload />파일 업로드</button>
+            <button onClick={() => { setContextMenu(null); void chooseFolderUpload(); }} role="menuitem" type="button"><FolderPlus />폴더 업로드</button>
+          </div> : null}
+        </div>
+        <hr />
+        <button disabled={!clipboard?.items.length} onClick={() => { setContextMenu(null); void pasteClipboard(); }} type="button"><Clipboard />붙여넣기</button>
+        <button onClick={() => { setContextMenu(null); void refresh(); }} type="button"><RefreshCw />새로 고침</button>
+      </>}
     </div></div> : null}
+    <div aria-hidden="true" className={"win-drag-hint " + (dropHint ? "is-visible" : "")} ref={dragHintRef}>{dropHint}</div>
   </main>
   {documentEditorFile ? <DocumentEditorModal file={documentEditorFile} onClose={closeDocumentEditor} onFileSaved={handleDocumentEditorSaved} theme={theme} /> : null}</>;
 }
@@ -1646,6 +1722,7 @@ function PreviewContent({ onOpenEditor, preview }: { onOpenEditor?: () => void; 
   if (preview.kind === "audio") return <div className="win-preview-media"><FileAudio /><audio controls src={preview.url} /></div>;
   if (preview.kind === "video") return <video className="win-preview-media-video" controls src={preview.url} />;
   if (preview.kind === "text") {
+    if (isMarkdownFile(preview.file.name)) return <MarkdownPreview text={preview.text ?? ""} />;
     if (preview.file.name.toLowerCase().endsWith(".csv")) {
       const rows = (preview.text ?? "").split(/\r?\n/).slice(0, 80).map((row) => row.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).slice(0, 12));
       return <div className="win-preview-table-scroll"><table className="win-preview-table"><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell.replace(/^"|"$/g, "")}</td>)}</tr>)}</tbody></table></div>;
@@ -1672,6 +1749,14 @@ function PreviewContent({ onOpenEditor, preview }: { onOpenEditor?: () => void; 
     </div>;
   }
   return <div className="win-preview-placeholder"><FileKindIcon file={preview.file} /><span>미리 볼 수 없습니다.</span></div>;
+}
+
+// Raw HTML in the file is dropped (skipHtml) and react-markdown's default urlTransform strips
+// javascript:/data: style links, so user content cannot run script in the app origin.
+function MarkdownPreview({ text }: { text: string }) {
+  return <article className="win-markdown-preview">
+    <Markdown components={{ a: ({ node: _node, ...props }) => <a {...props} rel="noopener noreferrer" target="_blank" /> }} remarkPlugins={[remarkGfm]} skipHtml>{text}</Markdown>
+  </article>;
 }
 
 function DocxCanvas({ buffer }: { buffer: ArrayBuffer }) {
