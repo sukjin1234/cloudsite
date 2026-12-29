@@ -411,3 +411,24 @@
   flex: 1 1 auto;
   height: auto;
 }
+
+/* Phones: the title truncates, secondary labels collapse to icons, touch-size buttons. */
+@media (max-width: 760px) {
+  .doc-editor-header { flex-basis: 52px; gap: 6px; padding: 0 8px; padding-top: env(safe-area-inset-top); }
+  .doc-editor-hint { display: none; }
+  .doc-editor-actions { gap: 4px; }
+  .doc-editor-toolbar-extra { gap: 6px; }
+  .doc-editor-toolbar-extra .doc-editor-error-text { max-width: 140px; }
+}
+@media (max-width: 520px) {
+  .doc-editor-btn:not(.is-primary) > span, .doc-editor-extra-btn > span { display: none; }
+  .doc-editor-btn:not(.is-primary):not(.is-icon), .doc-editor-extra-btn:not(.is-icon) { padding: 0; width: 40px; }
+  .doc-editor-badge { display: none; }
+  .doc-editor-pill { padding: 2px 6px; }
+}
+@media (pointer: coarse) {
+  .doc-editor-btn { height: 40px; }
+  .doc-editor-btn.is-icon { width: 40px; }
+  .doc-editor-extra-btn { height: 36px; }
+  .doc-editor-extra-btn.is-icon { width: 36px; }
+}

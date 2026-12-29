@@ -390,7 +390,8 @@
   .win-search { flex-basis: 210px; }
 }
 @media (max-width: 760px) {
-  .win-shell { grid-template-columns: 0 minmax(0, 1fr); grid-template-rows: 42px 48px minmax(260px, 1fr) 220px 28px; }
+  .win-shell { grid-template-columns: 0 minmax(0, 1fr); grid-template-rows: 52px 52px minmax(0, 1fr) 0 40px; min-height: 0; }
+  .win-shell.has-preview { grid-template-rows: 52px 52px minmax(0, 1fr) minmax(200px, 45dvh) 40px; }
   .win-mobile-sidebar-toggle { display: inline-flex !important; flex: 0 0 30px; height: 30px; width: 30px; }
   .win-mobile-sidebar-toggle svg { height: 16px; width: 16px; }
   .win-sidebar { bottom: 28px; display: none; left: 0; position: fixed; top: 90px; width: 245px; z-index: 62; }
@@ -404,8 +405,7 @@
   .win-nav-buttons { gap: 0; }
   .win-nav-buttons button { width: 28px; }
   .win-address-drive { display: none; }
-  .win-search { flex-basis: 140px; min-width: 42px; padding: 0 6px; }
-  .win-search input { padding: 0 5px; }
+  .win-address { min-width: 0; }
   .win-toolbar { overflow-x: auto; padding: 0 5px; }
   .win-toolbar-location { display: none; }
   .win-cell { padding: 0 7px; }
@@ -414,11 +414,8 @@
 }
 
 @media (max-width: 520px) {
-  .win-shell { grid-template-rows: 42px 45px minmax(230px, 1fr) 185px 28px; }
   .win-navigation { gap: 3px; }
   .win-nav-buttons button:nth-child(2) { display: none; }
-  .win-search { flex-basis: 42px; }
-  .win-search input { min-width: 0; }
   .win-col-type > button:first-child { padding: 0 5px; }
   .win-cell { font-size: 11px; padding: 0 5px; }
 }
@@ -464,3 +461,95 @@
 .win-markdown-preview input[type="checkbox"] { margin-right: .4em; }
 .win-shell[data-theme="light"] .win-markdown-preview pre { background: #f6f8fa; }
 .win-shell[data-theme="light"] .win-markdown-preview pre code { color: #1f2328; }
+
+/* ===== Responsive & touch =====
+   WCAG 2.2 1.4.10 Reflow (usable at 320 CSS px without horizontal scrolling),
+   WCAG 2.2 2.5.8 Target Size (>= 24x24 CSS px), web.dev "Accessible tap targets" (~48px on touch,
+   via the pointer: coarse media query) and Apple HIG (44x44 pt). Zoom stays enabled (no
+   user-scalable=no); form fields use 16px on phones so iOS Safari does not zoom on focus. */
+.win-shell .win-mobile-only, .win-mobile-only { display: none !important; }
+.win-toolbar > *, .win-toolbar-new { flex-shrink: 0; }
+.win-toolbar-new { white-space: nowrap; }
+.win-edit-save-button, .win-fullscreen-button { gap: 5px; }
+.win-text-edit-toolbar button svg { height: 14px; width: 14px; }
+.win-crumb-menu-button { height: 26px; width: 24px; }
+.win-view-switch button { height: 26px; width: 28px; }
+
+@media (max-width: 760px) {
+  .win-shell .win-mobile-only, .win-mobile-only { display: inline-flex !important; }
+  .win-shell:not(.has-preview) .win-preview-panel { display: none; }
+  .win-shell .win-preview-resizer { display: none; }
+  .win-preview-mobile-bar > span { color: var(--win-text); font-size: 12px; }
+  .win-preview-close { margin-left: auto; padding: 0 !important; width: 36px; }
+  /* Search collapses to its icon and expands while focused or filled. */
+  .win-search { flex: 0 0 40px; justify-content: center; min-width: 40px; padding: 0 10px; transition: flex-basis 150ms ease; }
+  .win-search input { padding: 0; width: 0; }
+  .win-search:focus-within, .win-search.has-query { flex: 1 1 60%; justify-content: flex-start; }
+  .win-search:focus-within input, .win-search.has-query input { padding: 0 8px; width: 100%; }
+  .win-shell input:not([type="checkbox"]), .win-shell textarea, .win-login-page input, .win-text-fullscreen textarea { font-size: 16px !important; }
+  .win-text-editor, .win-text-editor textarea, .win-text-editor-gutter { font-size: 16px !important; }
+  .win-inline-input { height: 30px !important; line-height: 28px; }
+  .win-toast { bottom: calc(48px + env(safe-area-inset-bottom)); left: 12px; max-width: none; right: 12px; top: auto; }
+  .win-dialog-actions { flex-wrap: wrap; }
+  .win-context-menu { max-width: calc(100vw - 16px); }
+  .win-context-menu.is-background { overflow: auto; }
+  /* No room for a flyout on a phone: the "새로 만들기" items open in place. */
+  .win-context-submenu, .win-context-submenu.is-left { background: transparent; border: 0; box-shadow: none; min-width: 0; padding: 0 0 0 14px; position: static; }
+  .win-preview-frame { min-height: 0; }
+  .win-statusbar { padding-bottom: env(safe-area-inset-bottom); }
+}
+@media (max-width: 400px) {
+  .win-fullscreen-button { font-size: 0 !important; gap: 0 !important; padding: 0 !important; width: 36px; }
+  .win-fullscreen-button svg { height: 16px !important; width: 16px !important; }
+  .win-toolbar-new > span { display: none; }
+}
+
+@media (pointer: coarse) {
+  .win-row { height: 44px; }
+  .win-items .win-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .win-nav-buttons button { height: 44px; width: 40px; }
+  .win-address, .win-search { height: 40px; }
+  .win-search button { height: 36px; width: 36px; }
+  .win-crumb > button:first-of-type { height: 36px; }
+  .win-crumb-separator-button, .win-crumb-menu-button { height: 36px; width: 28px; }
+  .win-toolbar > button, .win-sort-button, .win-toolbar-new, .win-compress-anchor > button { height: 44px; min-width: 44px; }
+  .win-menu button, .win-crumb-menu button { min-height: 44px; }
+  .win-sidebar-item { height: 44px; }
+  .win-signout, .win-theme-toggle { min-height: 44px; }
+  .win-view-switch button { height: 34px; width: 38px; }
+  .win-shell .win-column-resizer { display: none; }
+  .win-text-edit-toolbar { flex-basis: 50px; }
+  .win-text-edit-toolbar button { min-height: 38px; }
+  .win-preview-sheet-tabs button { min-height: 38px; }
+  .win-toast button { flex-basis: 36px; height: 36px; width: 36px; }
+  .win-dialog-actions button { min-height: 44px; }
+  .win-login-card input, .win-login-card > button { min-height: 46px; }
+}
+@media (pointer: coarse) and (min-width: 761px) {
+  .win-shell { grid-template-rows: 52px 54px minmax(0, 1fr) 40px; }
+}
+
+/* txt/md full-screen editor (rendered outside .win-shell, reusing the document editor chrome) */
+.win-text-fullscreen { z-index: 75; }
+.win-text-fullscreen-body { display: flex; }
+.win-text-fullscreen-body .win-text-editor { height: 100%; }
+.win-text-fullscreen svg { flex: 0 0 auto; }
+.win-text-fullscreen[data-theme="light"] .win-text-editor { background: #fff; color: #1f2328; }
+.win-text-fullscreen[data-theme="light"] .win-text-editor-gutter { background: #f3f5f7; border-color: #d8dee4; color: #57606a; }
+
+/* GFM task-list checkboxes: undo the global form-field sizing from globals.css */
+.win-markdown-preview input[type="checkbox"] { height: 14px; margin: 0 6px 0 0; min-height: 0; padding: 0; vertical-align: -2px; width: 14px; }
+.win-markdown-preview li:has(> input[type="checkbox"]) { list-style: none; margin-left: -18px; }
+
+/* Short landscape phones: let the shell fit the viewport so the status bar is not pushed off-screen. */
+@media (max-height: 440px) {
+  .win-shell { min-height: 0; }
+  /* The whole sidebar scrolls rather than squeezing the pinned list to nothing. */
+  .win-sidebar { overflow-y: auto; }
+  .win-pinned-list { flex: 0 0 auto; overflow: visible; }
+}
+/* Touch tablets: 24px grab area for the preview splitter (WCAG 2.5.8). */
+@media (pointer: coarse) { .win-shell .win-preview-resizer { left: -12px; width: 24px; } }
+/* Login button: explicit colours instead of the browser default (black text, grey bevel). */
+.win-login-card > button { border: 0; color: #fff; font-weight: 600; }
+.win-login-card > button:disabled { opacity: .6; }

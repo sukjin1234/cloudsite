@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, Save } from "lucide-react";
 import { createViewerController, DocViewer, type DocumentClient } from "@p10node/office-engine";
 import {
   getConvertedOfficeExtension,
@@ -9,7 +9,11 @@ import {
   getMimeTypeForExtension,
   isDelimitedSpreadsheet
 } from "@/lib/file-utils";
+import { ko } from "@/lib/office-engine-ko";
 import type { CloudFile } from "@/lib/types";
+
+// The engine's Save button uses a download arrow; show the familiar floppy-disk save icon instead.
+const ENGINE_ICONS = { save: <Save aria-hidden="true" height="1em" width="1em" /> };
 
 export type DocumentEditorHandle = {
   save: () => Promise<boolean>;
@@ -41,7 +45,9 @@ export function OfficeEditor({
   theme,
   toolbarExtra
 }: OfficeEditorProps) {
-  const [buffer, setBuffer] = useState<ArrayBuffer | null>(null);
+  // A Blob, not an ArrayBuffer: the engine transfers ArrayBuffers to its worker (detaching them),
+  // so a remount would post a detached buffer. Blobs are cloned and stay usable.
+  const [buffer, setBuffer] = useState<Blob | null>(null);
   const [loadError, setLoadError] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const clientRef = useRef<DocumentClient | null>(null);
@@ -71,7 +77,7 @@ export function OfficeEditor({
           const payload = (await response.json().catch(() => ({}))) as { error?: string };
           throw new Error(payload.error ?? "문서를 불러오지 못했습니다.");
         }
-        return response.arrayBuffer();
+        return response.blob();
       })
       .then((data) => {
         if (!abortController.signal.aborted) {
@@ -223,6 +229,7 @@ export function OfficeEditor({
         credentials="same-origin"
         editable
         fileMenu
+        icons={ENGINE_ICONS}
         locale="ko-KR"
         name={file.name}
         onClose={onClose}
@@ -238,6 +245,7 @@ export function OfficeEditor({
         }}
         onSave={handleSave}
         src={buffer}
+        strings={ko}
         style={{ height: "100%", width: "100%" }}
         theme={theme}
         toolbar
