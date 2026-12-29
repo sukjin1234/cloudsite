@@ -58,6 +58,8 @@ const FILE_DRAG = "application/x-cloud-file-ids";
 const FOLDER_DRAG = "application/x-cloud-folder-ids";
 const CHUNK_SIZE = 8 * 1024 * 1024;
 const PREVIEW_LIMIT = 20 * 1024 * 1024;
+const MIN_FILE_AREA_WIDTH = 160;
+const DETAIL_COLUMNS = ["modified", "type", "size"] as const;
 
 async function api<T>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
   const response = await fetch(input, { ...init, credentials: "same-origin" });
@@ -193,6 +195,8 @@ export function WindowsExplorer() {
   const pendingEditAction = useRef<(() => void) | null>(null);
   const pendingTextEditFileId = useRef<string | null>(null);
   const dragHintRef = useRef<HTMLDivElement>(null);
+  const fileAreaRef = useRef<HTMLElement>(null);
+  const [fileArea, setFileArea] = useState({ width: 0, compact: false });
   const current = isTrash ? trashCrumbs[trashCrumbs.length - 1] ?? TRASH : crumbs[crumbs.length - 1] ?? HOME;
   const navigationState = useRef({ crumbs, history, historyIndex });
   navigationState.current = { crumbs, history, historyIndex };
@@ -312,7 +316,7 @@ export function WindowsExplorer() {
   useEffect(() => {
     try {
       const width = Number(localStorage.getItem("windows-cloud-preview-width"));
-      if (Number.isFinite(width) && width >= 280 && width <= 600) setPreviewWidth(width);
+      if (Number.isFinite(width) && width >= 280 && width <= 8000) setPreviewWidth(width);
       if (localStorage.getItem("windows-cloud-theme") === "light") setTheme("light");
     } catch { /* Private browsing may disable storage. */ }
   }, []);
@@ -323,7 +327,8 @@ export function WindowsExplorer() {
       if (!resize) return;
       const delta = resize.x - event.clientX;
       if (resize.target === "preview") {
-        const width = Math.max(280, Math.min(600, resize.width + delta));
+        const sidebarWidth = document.querySelector(".win-sidebar")?.getBoundingClientRect().width ?? 0;
+        const width = Math.round(Math.max(280, Math.min(window.innerWidth - sidebarWidth - MIN_FILE_AREA_WIDTH, resize.width + delta)));
         setPreviewWidth(width); localStorage.setItem("windows-cloud-preview-width", String(width));
       } else {
         const min = resize.target === "modified" ? 125 : 80;
@@ -334,6 +339,18 @@ export function WindowsExplorer() {
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
     return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); document.body.classList.remove("win-is-resizing"); };
   }, []);
+
+  useEffect(() => {
+    const element = fileAreaRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = Math.floor(entry.contentRect.width);
+      const compact = window.innerWidth <= 760;
+      setFileArea((old) => old.width === width && old.compact === compact ? old : { width, compact });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [user]);
 
   const visibleFolders = useMemo(() => [...listing.folders].sort((a, b) => {
     if (isTrash) return new Date(b.deleted_at ?? b.updated_at).getTime() - new Date(a.deleted_at ?? a.updated_at).getTime();
@@ -1454,6 +1471,21 @@ export function WindowsExplorer() {
     : null;
   const contextMenuWebEditable = Boolean(contextMenuFile && !isTrash && getWebEditorEngine(contextMenuFile.name, contextMenuFile.mime_type));
 
+  // Detail columns (modified/type/size) are shown left to right only while they fit next to a
+  // name column of at least nameMin; any that would be cut off are hidden, and names ellipsize.
+  const detailWidths = fileArea.compact ? { modified: 145, type: 95, size: 75 } : columnWidth;
+  const nameMin = fileArea.compact ? 110 : MIN_FILE_AREA_WIDTH;
+  const shownColumns: Array<(typeof DETAIL_COLUMNS)[number]> = [];
+  if (!fileArea.width) shownColumns.push(...DETAIL_COLUMNS);
+  else {
+    let room = fileArea.width - nameMin;
+    for (const column of DETAIL_COLUMNS) {
+      if (room < detailWidths[column]) break;
+      shownColumns.push(column); room -= detailWidths[column];
+    }
+  }
+  const fileGrid = (shownColumns.length ? "minmax(" + nameMin + "px, 1fr) " : "minmax(0, 1fr)") + shownColumns.map((column) => detailWidths[column] + "px").join(" ");
+  const hiddenColumnClasses = DETAIL_COLUMNS.filter((column) => !shownColumns.includes(column)).map((column) => "hide-" + column).join(" ");
   const dropHint = dropFolderId && (draggingItems.length ? dropFolderId !== (current.id ?? "root") : true)
     ? (draggingItems.length ? "→ " + folderNameForDrop(dropFolderId) + "(으)로 이동" : "+ " + folderNameForDrop(dropFolderId) + "에 업로드")
     : "";
@@ -1552,9 +1584,9 @@ export function WindowsExplorer() {
     </aside>
     {sidebarOpen ? <button aria-label="사이드바 닫기" className="win-sidebar-backdrop" onClick={() => setSidebarOpen(false)} type="button" /> : null}
 
-    <section className="win-file-area" onContextMenu={showBackgroundContext} onDragOver={(event) => !archiveView && dropOver(event, current.id)} onDrop={(event) => !archiveView && void dropOnFolder(event, current.id)}>
+    <section className={"win-file-area " + hiddenColumnClasses} onContextMenu={showBackgroundContext} ref={fileAreaRef} style={{ "--win-file-grid": fileGrid } as CSSProperties} onDragOver={(event) => !archiveView && dropOver(event, current.id)} onDrop={(event) => !archiveView && void dropOnFolder(event, current.id)}>
       {archiveView ? <>
-        <div className="win-table-head" role="row"><div className="win-name-head">이름</div><div className="win-name-head">수정한 날짜</div><div className="win-name-head">유형</div><div className="win-name-head">크기</div></div>
+        <div className="win-table-head" role="row"><div className="win-name-head">이름</div><div className="win-name-head win-col-modified">수정한 날짜</div><div className="win-name-head win-col-type">유형</div><div className="win-name-head win-col-size">크기</div></div>
         <div className="win-items">
           {archiveView.entries.map((entry) => {
             const file: CloudFile = { ...archiveView.file, name: entry.name, mime_type: "application/octet-stream", size_bytes: entry.size };
@@ -1681,11 +1713,13 @@ function InlineNameEditor({ ariaLabel, dataKey, error, isSidebar = false, onBlur
   shaking: boolean;
   value: string;
 }) {
+  // The hidden ::after copy of the value (data-value) sizes the box to the rendered text, so wide
+  // (Korean) and narrow characters both fit exactly and the start of the name is never scrolled away.
   return <div className={"win-inline-editor " + (isSidebar ? "is-sidebar" : "")}>
-    <input aria-invalid={Boolean(error)} aria-label={ariaLabel} className={"win-inline-input " + (error ? "has-error " : "") + (shaking ? "is-shaking" : "")} data-edit-key={dataKey} onBlur={onBlur} onChange={(event) => onChange(event.target.value)} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => {
+    <span className="win-inline-sizer" data-value={value + " "}><input aria-invalid={Boolean(error)} aria-label={ariaLabel} className={"win-inline-input " + (error ? "has-error " : "") + (shaking ? "is-shaking" : "")} data-edit-key={dataKey} onBlur={onBlur} onChange={(event) => onChange(event.target.value)} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => {
       if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); onConfirm(); }
       if (event.key === "Escape") { event.preventDefault(); }
-    }} onDoubleClick={(event) => event.stopPropagation()} size={Math.max(8, value.length + 1)} value={value} />
+    }} onDoubleClick={(event) => event.stopPropagation()} size={1} value={value} /></span>
     {error ? <span className="win-inline-validation" role="alert">{error}</span> : null}
   </div>;
 }

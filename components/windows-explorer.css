@@ -23,7 +23,8 @@
   display: grid;
   font-family: "Segoe UI Variable", "Segoe UI", Inter, system-ui, sans-serif;
   font-size: 13px;
-  grid-template-columns: 238px minmax(0, 1fr) var(--win-preview-width, 320px);
+  /* The preview can be widened until the file list keeps 160px (sidebar 238px + 160px). */
+  grid-template-columns: 238px minmax(0, 1fr) clamp(280px, var(--win-preview-width, 320px), max(280px, calc(100% - 398px)));
   grid-template-rows: 42px 48px minmax(0, 1fr) 28px;
   height: 100dvh;
   min-height: 420px;
@@ -175,7 +176,11 @@
 .win-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 20px; }
 .win-dialog-actions button { border: 1px solid var(--win-line); min-height: 34px; padding: 0 12px; }
 .win-dialog-actions button.is-primary { background: #1768b5; color: #fff; }
-.win-table-head, .win-row { display: grid; grid-template-columns: minmax(140px, 1fr) var(--win-modified-width, 180px) var(--win-type-width, 130px) var(--win-size-width, 100px); }
+/* Columns are computed from the file area's width (--win-file-grid); columns that do not fit are hidden. */
+.win-table-head, .win-row { display: grid; grid-template-columns: var(--win-file-grid, minmax(140px, 1fr) var(--win-modified-width, 180px) var(--win-type-width, 130px) var(--win-size-width, 100px)); }
+.win-file-area.hide-modified .win-col-modified, .win-file-area.hide-modified .win-cell-modified,
+.win-file-area.hide-type .win-col-type, .win-file-area.hide-type .win-cell-type,
+.win-file-area.hide-size .win-col-size, .win-file-area.hide-size .win-cell-size { display: none !important; }
 .win-table-head { background: #191919; border-bottom: 1px solid #373737; color: #dedede; flex: 0 0 34px; height: 34px; }
 .win-name-head, .win-col-head > button:first-child { color: #e5e5e5; font-size: 12px; justify-content: flex-start; overflow: hidden; padding: 0 14px; text-overflow: ellipsis; white-space: nowrap; }
 .win-shell .win-name-head, .win-shell .win-col-head > button:first-child { justify-content: flex-start; }
@@ -194,7 +199,7 @@
 .win-row.is-drop-target, .win-row.is-drop-target:hover { background: rgba(0, 120, 212, .38); outline: 1px solid #4ea5ff; outline-offset: -1px; }
 .win-cell { align-items: center; display: flex; height: 100%; min-width: 0; overflow: hidden; padding: 0 12px; text-overflow: ellipsis; white-space: nowrap; }
 .win-cell-name { gap: 10px; padding-left: 15px; }
-.win-cell-name > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.win-cell-name > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .win-folder-icon { display: inline-block; height: 22px; width: 26px; }
 .win-cell-name > .win-folder-icon { flex: 0 0 22px; height: 18px; width: 22px; }
 .win-cell-modified, .win-cell-type, .win-cell-size { color: #c9c9c9; font-size: 12px; }
@@ -209,9 +214,12 @@
 .win-file-video { color: #cf9be8; }
 .win-file-audio { color: #e6bc72; }
 .win-row input { background: #252525; border: 1px solid #5aa9ff; border-radius: 3px; color: #fff; height: 25px; min-width: 70px; outline: 0; padding: 1px 5px; width: min(400px, 100%); }
-.win-inline-editor { flex: 0 1 auto; max-width: min(360px, 100%); min-width: 0; position: relative; }
+.win-inline-editor { flex: 0 1 auto; max-width: 100%; min-width: 0; position: relative; }
+.win-inline-sizer { display: inline-grid; max-width: 100%; min-width: 0; vertical-align: middle; }
+.win-inline-sizer::after { border: 1px solid transparent; box-sizing: border-box; content: attr(data-value); font: inherit; grid-area: 1 / 1; height: 0; overflow: hidden; padding: 0 3px; visibility: hidden; white-space: pre; }
+.win-inline-sizer > .win-inline-input { grid-area: 1 / 1; max-width: 100%; min-width: 0 !important; width: 100% !important; }
 /* Windows Explorer rename box: square, 1px border, no glow or entrance animation, solid blue selection. */
-.win-inline-input { appearance: none; background: var(--win-inline-bg) !important; border: 1px solid var(--win-inline-border) !important; border-radius: 0 !important; box-shadow: none !important; box-sizing: border-box; color: var(--win-inline-text) !important; caret-color: var(--win-inline-text); flex: 0 1 auto; font: inherit; height: 22px !important; line-height: 20px; max-width: min(360px, 100%); min-width: 8ch !important; outline: none !important; padding: 0 3px !important; width: auto !important; }
+.win-inline-input { appearance: none; background: var(--win-inline-bg) !important; border: 1px solid var(--win-inline-border) !important; border-radius: 0 !important; box-shadow: none !important; box-sizing: border-box; color: var(--win-inline-text) !important; caret-color: var(--win-inline-text); flex: 0 1 auto; font: inherit; height: 22px !important; line-height: 20px; max-width: 100%; min-width: 0 !important; outline: none !important; padding: 0 3px !important; width: auto !important; }
 .win-shell input.win-inline-input:focus-visible { outline: none !important; }
 .win-inline-input:focus { border-color: var(--win-inline-border) !important; box-shadow: none !important; }
 .win-inline-input::selection { background: var(--win-inline-selection); color: var(--win-inline-selection-text); }
@@ -369,7 +377,6 @@
 .win-shell[data-theme="light"] .win-preview-table td { border-color: #d2d2d2; }
 .win-shell[data-theme="light"] .win-row input { background: #fff; color: #111; }
 .win-shell[data-theme="light"] .win-row input.win-inline-input { background: var(--win-inline-bg) !important; border-color: var(--win-inline-border) !important; color: var(--win-inline-text) !important; }
-.win-shell[data-theme="light"] .win-row input.win-inline-input:focus { border-color: var(--win-blue) !important; box-shadow: 0 0 0 3px rgba(8, 120, 212, .15); }
 .win-shell[data-theme="light"] .win-row input.win-inline-input.has-error, .win-shell[data-theme="light"] .win-row input.win-inline-input.has-error:focus { border-color: var(--win-inline-error) !important; box-shadow: 0 0 0 3px rgba(201, 54, 43, .14); }
 .win-shell[data-theme="light"] .win-toast { background: #eff7ff; border-color: #c5dff7; color: #1d3346; }
 .win-shell[data-theme="light"] .win-toast.is-error { background: #fff1f0; border-color: #f1c5c2; color: #6e221e; }
@@ -399,7 +406,6 @@
   .win-search input { padding: 0 5px; }
   .win-toolbar { overflow-x: auto; padding: 0 5px; }
   .win-toolbar-location { display: none; }
-  .win-table-head, .win-row { grid-template-columns: minmax(110px, 1fr) 145px 95px 75px; }
   .win-cell { padding: 0 7px; }
   .win-cell-name { gap: 6px; padding-left: 8px; }
   .win-cell-modified { font-size: 10px; }
@@ -411,8 +417,6 @@
   .win-nav-buttons button:nth-child(2) { display: none; }
   .win-search { flex-basis: 42px; }
   .win-search input { min-width: 0; }
-  .win-table-head, .win-row { grid-template-columns: minmax(115px, 1fr) 112px 72px; }
-  .win-col-size, .win-cell-size { display: none; }
   .win-col-type > button:first-child { padding: 0 5px; }
   .win-cell { font-size: 11px; padding: 0 5px; }
 }
